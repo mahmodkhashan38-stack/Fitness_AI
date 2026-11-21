@@ -82,25 +82,59 @@ export function parseRegistration(body: unknown): RegistrationInput {
   const email = validateEmail(data.email, fields)
   const name = validateName(data.name, fields)
 
-  const raw = data.password
-  const password = typeof raw === 'string' && !hasLoneSurrogate(raw) ? normalisePassword(raw) : raw
-  if (typeof password !== 'string' || password === '') {
-    fields.password = 'Create a password.'
-  } else if (hasLoneSurrogate(password)) {
-    fields.password = 'Your password contains unsupported characters.'
-  } else if (password.length < PASSWORD_MIN_LENGTH) {
-    fields.password = `Use at least ${PASSWORD_MIN_LENGTH} characters.`
-  } else if (password.length > PASSWORD_MAX_LENGTH) {
-    fields.password = `Use at most ${PASSWORD_MAX_LENGTH} characters.`
-  } else if (!fields.email && normaliseEmail(password) === email) {
-    fields.password = 'Your password can’t be your email address.'
-  }
+  const password = readNewPassword(data.password, fields, 'password', fields.email ? undefined : email)
 
   // Every problem is reported at once, account and profile fields alike (field names are distinct).
   const profile = parseFitnessProfile(data.profile, fields)
 
   if (Object.keys(fields).length > 0 || !profile) throw invalid(fields)
-  return { email, password: password as string, name, profile }
+  return { email, password: password!, name, profile }
+}
+
+/**
+ * The rules for a new password (registration, and changing it in FIT-16): NFKC-normalised,
+ * 12–128 characters, no lone surrogates, not the account's email address. Problems are added to
+ * `fields[key]`.
+ */
+function readNewPassword(raw: unknown, fields: Record<string, string>, key: string, email: string | undefined): string | undefined {
+  const password = typeof raw === 'string' && !hasLoneSurrogate(raw) ? normalisePassword(raw) : raw
+  if (typeof password !== 'string' || password === '') {
+    fields[key] = 'Create a password.'
+  } else if (hasLoneSurrogate(password)) {
+    fields[key] = 'Your password contains unsupported characters.'
+  } else if (password.length < PASSWORD_MIN_LENGTH) {
+    fields[key] = `Use at least ${PASSWORD_MIN_LENGTH} characters.`
+  } else if (password.length > PASSWORD_MAX_LENGTH) {
+    fields[key] = `Use at most ${PASSWORD_MAX_LENGTH} characters.`
+  } else if (email !== undefined && normaliseEmail(password) === email) {
+    fields[key] = 'Your password can’t be your email address.'
+  } else {
+    return password
+  }
+  return undefined
+}
+
+export interface PasswordChangeInput {
+  currentPassword: string
+  newPassword: string
+}
+
+/**
+ * Body of POST /api/auth/password (FIT-16). The current password is only checked for presence
+ * here; whether it is right is decided by Argon2 in the service. `email` is the account's (for the
+ * "not your email" rule).
+ */
+export function parsePasswordChange(body: unknown, email: string): PasswordChangeInput {
+  const data = readObject(body, ['currentPassword', 'newPassword'])
+  const fields: Record<string, string> = {}
+  const current = data.currentPassword
+  if (typeof current !== 'string' || current === '') fields.currentPassword = 'Enter your current password.'
+  const newPassword = readNewPassword(data.newPassword, fields, 'newPassword', email)
+  if (newPassword !== undefined && typeof current === 'string' && !hasLoneSurrogate(current) && normalisePassword(current) === newPassword) {
+    fields.newPassword = 'Choose a password different from your current one.'
+  }
+  if (Object.keys(fields).length > 0) throw invalid(fields)
+  return { currentPassword: normalisePassword(current as string), newPassword: newPassword! }
 }
 
 /**

@@ -32,12 +32,21 @@ export interface AuthRateLimits {
   loginPerIp: RateLimitOptions
   /** Failed logins per email address, from any IP (slows distributed guessing against one account). */
   loginPerEmail: RateLimitOptions
+  /** Failed password changes per signed-in user (FIT-16): limits guessing the current password with a stolen session. */
+  passwordChange?: RateLimitOptions
 }
 
 export const DEFAULT_AUTH_RATE_LIMITS: AuthRateLimits = {
   register: { windowMs: 60 * 60_000, limit: 5 },
   loginPerIp: { windowMs: 15 * 60_000, limit: 10 },
   loginPerEmail: { windowMs: 15 * 60_000, limit: 5 },
+  passwordChange: { windowMs: 15 * 60_000, limit: 5 },
+}
+
+/** The signed-in user (requireAuth must run first). */
+function userKey(req: Request, res: Response): string {
+  const auth = res.locals.auth as { userId?: { toString(): string } } | undefined
+  return auth?.userId ? `user:${auth.userId.toString()}` : `ip:${clientKey(req, res)}`
 }
 
 /**
@@ -87,5 +96,9 @@ export function createAuthRateLimiters(limits: AuthRateLimits) {
     // Only failed attempts count, so a user who logs in successfully isn't locked out.
     loginPerIp: createRateLimiter(limits.loginPerIp, { skipSuccessfulRequests: true }),
     loginPerEmail: createRateLimiter(limits.loginPerEmail, { skipSuccessfulRequests: true, keyGenerator: emailKey }),
+    passwordChange: createRateLimiter(limits.passwordChange ?? DEFAULT_AUTH_RATE_LIMITS.passwordChange!, {
+      skipSuccessfulRequests: true,
+      keyGenerator: userKey,
+    }),
   }
 }

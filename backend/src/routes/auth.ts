@@ -1,10 +1,11 @@
 import { Router } from 'express'
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from '../auth/cookies.js'
-import { parseLogin, parseRegistration, parseProfileUpdate } from '../auth/validation.js'
+import { describeDevice } from '../auth/device.js'
+import { parseLogin, parsePasswordChange, parseRegistration, parseProfileUpdate } from '../auth/validation.js'
 import type { DatabaseStatus } from '../database/connection.js'
 import { authenticated, requireAuth, requireDatabase } from '../middleware/auth.js'
 import { createAuthRateLimiters, type AuthRateLimits } from '../middleware/rate-limit.js'
-import { endSession, login, register, updateProfile } from '../services/auth-service.js'
+import { changePassword, endAllSessions, endOtherSession, endSession, listSessions, login, register, updateProfile } from '../services/auth-service.js'
 
 export interface AuthRouterOptions {
   secureCookies: boolean
@@ -25,14 +26,14 @@ export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits 
 
   router.post('/auth/register', limiters.register, async (req, res) => {
     const input = parseRegistration(req.body)
-    const { user, token } = await register(input, readSessionCookie(req, secureCookies))
+    const { user, token } = await register(input, readSessionCookie(req, secureCookies), describeDevice(req.get('user-agent')))
     setSessionCookie(res, token, secureCookies)
     res.status(201).json({ user })
   })
 
   router.post('/auth/login', limiters.loginPerIp, limiters.loginPerEmail, async (req, res) => {
     const input = parseLogin(req.body)
-    const { user, token } = await login(input, readSessionCookie(req, secureCookies))
+    const { user, token } = await login(input, readSessionCookie(req, secureCookies), describeDevice(req.get('user-agent')))
     setSessionCookie(res, token, secureCookies)
     res.json({ user })
   })
@@ -46,6 +47,34 @@ export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits 
 
   router.get('/auth/me', auth, (_req, res) => {
     res.json({ user: authenticated(res).user })
+  })
+
+  // ---- Account security (FIT-16) ----
+
+  router.get('/auth/sessions', auth, async (_req, res) => {
+    res.json({ sessions: await listSessions(authenticated(res)) })
+  })
+
+  router.delete('/auth/sessions/:id', auth, async (req, res) => {
+    const { id } = req.params
+    await endOtherSession(authenticated(res), typeof id === 'string' ? id : '')
+    res.status(204).end()
+  })
+
+  // Ends every session, this one included, and clears the cookie.
+  router.post('/auth/logout-all', auth, async (_req, res) => {
+    await endAllSessions(authenticated(res).userId)
+    clearSessionCookie(res, secureCookies)
+    res.status(204).end()
+  })
+
+  // Only failed attempts count towards the per-user limit (see AuthRateLimits.passwordChange).
+  router.post('/auth/password', auth, limiters.passwordChange, async (req, res) => {
+    const session = authenticated(res)
+    const input = parsePasswordChange(req.body, session.user.email)
+    const { token, endedSessions } = await changePassword(session, input, describeDevice(req.get('user-agent')))
+    setSessionCookie(res, token, secureCookies)
+    res.json({ endedSessions })
   })
 
   router.patch('/users/me', auth, async (req, res) => {

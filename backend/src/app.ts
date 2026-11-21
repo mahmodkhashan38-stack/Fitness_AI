@@ -17,6 +17,7 @@ import { requestId } from './middleware/request-id.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createFitnessProfileRouter } from './routes/fitness-profile.js'
 import { createHealthRouter } from './routes/health.js'
+import { createWeightEntriesRouter } from './routes/weight-entries.js'
 import type { Logger } from './utils/logger.js'
 
 /** Maximum JSON request body. Raise per route only when a real endpoint needs it. */
@@ -91,6 +92,7 @@ export function createApp({
     createAuthRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus, rateLimits: authRateLimits }),
   )
   app.use('/api', createFitnessProfileRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
+  app.use('/api', createWeightEntriesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
 
   app.use(notFound)
   app.use(errorHandler(logger))

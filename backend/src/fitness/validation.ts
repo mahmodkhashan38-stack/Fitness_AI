@@ -1,5 +1,6 @@
 import { HttpError } from '../utils/http-error.js'
 import { readObject, validationError } from '../utils/validation.js'
+import { readEntryDate } from '../weight/dates.js'
 
 /**
  * Fitness profile rules (FIT-12). The values are user-provided self-reports used to personalise
@@ -53,14 +54,23 @@ interface ProfileBase {
 }
 
 /**
+ * The calendar day (`YYYY-MM-DD`, the user's own day) the weight in this request was measured.
+ * Not stored on the profile: it dates the weight-history entry that a saved weight records
+ * (FIT-16). Optional; clients from before FIT-16 don't send it and the UTC day is used.
+ */
+interface WeighedOn {
+  weighedOn?: string
+}
+
+/**
  * A complete profile. Current clients send `birthYear`; clients from before FIT-14 (an installed
  * app that hasn't reloaded yet) send `age`, which is still accepted and stored as entered.
  * Exactly one of the two is present.
  */
-export type FitnessProfileInput = ProfileBase & ({ birthYear: number; age?: undefined } | { age: number; birthYear?: undefined })
+export type FitnessProfileInput = ProfileBase & WeighedOn & ({ birthYear: number; age?: undefined } | { age: number; birthYear?: undefined })
 
 /** A partial update. At most one of `birthYear` and `age`. `experienceLevel: null` clears the level. */
-export type FitnessProfileUpdate = Partial<Omit<ProfileBase, 'experienceLevel'>> & {
+export type FitnessProfileUpdate = Partial<Omit<ProfileBase, 'experienceLevel'>> & WeighedOn & {
   birthYear?: number
   age?: number
   experienceLevel?: ExperienceLevel | null
@@ -73,8 +83,8 @@ export type FitnessProfileField = (typeof PROFILE_FIELDS)[number]
 /** Optional fields (FIT-15): may be omitted; `null` means "not set". */
 export const OPTIONAL_PROFILE_FIELDS = ['experienceLevel'] as const
 
-/** Accepted keys: the current fields, the optional ones, and the pre-FIT-14 `age`. */
-const ACCEPTED_KEYS: readonly string[] = [...PROFILE_FIELDS, ...OPTIONAL_PROFILE_FIELDS, 'age']
+/** Accepted keys: the current fields, the optional ones, the weight's day (FIT-16) and the pre-FIT-14 `age`. */
+const ACCEPTED_KEYS: readonly string[] = [...PROFILE_FIELDS, ...OPTIONAL_PROFILE_FIELDS, 'weighedOn', 'age']
 
 type NumberField = 'age' | 'heightCm' | 'weightKg' | 'trainingDaysPerWeek'
 type ValueField = Exclude<FitnessProfileField, 'birthYear'>
@@ -204,6 +214,11 @@ export function parseFitnessProfile(value: unknown, fields: Record<string, strin
   const experienceLevel = readExperienceLevel(data.experienceLevel, fields)
   if (experienceLevel) result.experienceLevel = experienceLevel
   else if (fields.experienceLevel) valid = false
+  if (data.weighedOn !== undefined) {
+    const weighedOn = readEntryDate(data.weighedOn, fields, 'weighedOn', now)
+    if (weighedOn === undefined) valid = false
+    else result.weighedOn = weighedOn
+  }
   return valid ? (result as unknown as FitnessProfileInput) : null
 }
 
@@ -235,6 +250,13 @@ export function parseFitnessProfileUpdate(body: unknown, now: Date = new Date())
   if (data.experienceLevel !== undefined) {
     const experienceLevel = readExperienceLevel(data.experienceLevel, fields)
     if (experienceLevel !== undefined) update.experienceLevel = experienceLevel
+  }
+  if (data.weighedOn !== undefined) {
+    if (data.weightKg === undefined) fields.weighedOn = 'Send weighedOn together with weightKg.'
+    else {
+      const weighedOn = readEntryDate(data.weighedOn, fields, 'weighedOn', now)
+      if (weighedOn !== undefined) update.weighedOn = weighedOn
+    }
   }
   if (Object.keys(fields).length > 0) throw validationError(fields)
   return update as FitnessProfileUpdate

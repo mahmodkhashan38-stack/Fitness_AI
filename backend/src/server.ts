@@ -3,6 +3,7 @@ import { createApp } from './app.js'
 import { ConfigError, loadConfig } from './config/env.js'
 import { connectDatabase, disconnectDatabase, getDatabaseStatus, supportsTransactions } from './database/connection.js'
 import { FitnessProfileModel } from './models/fitness-profile.js'
+import { WeightEntryModel } from './models/weight-entry.js'
 import { SessionModel } from './models/session.js'
 import { UserModel } from './models/user.js'
 import { createLogger } from './utils/logger.js'
@@ -55,10 +56,10 @@ async function main(): Promise<void> {
   }
 
   // autoIndex is off in production, so build the indexes the app depends on (unique email,
-  // unique session token, session TTL, one fitness profile per user) explicitly.
-  // Idempotent; needs only readWrite. Existing users and sessions are untouched.
+  // unique session token, session TTL, one fitness profile per user, one weight entry per user per
+  // day) explicitly. Idempotent; needs only readWrite. Existing users and sessions are untouched.
   try {
-    await Promise.all([UserModel.createIndexes(), SessionModel.createIndexes(), FitnessProfileModel.createIndexes()])
+    await Promise.all([UserModel.createIndexes(), SessionModel.createIndexes(), FitnessProfileModel.createIndexes(), WeightEntryModel.createIndexes()])
   } catch (error) {
     logger.error('Startup aborted: could not create database indexes.', { error })
     await disconnectDatabase().catch(() => {})
