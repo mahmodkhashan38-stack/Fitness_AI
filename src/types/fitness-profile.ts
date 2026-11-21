@@ -23,10 +23,19 @@ export interface FitnessProfileInput {
   experienceLevel?: ExperienceLevel
 }
 
+/**
+ * The user's calendar day (`YYYY-MM-DD`) the weight in a request was measured (FIT-16). Sent with
+ * a weight so the weight-history entry it records is dated in the user's time zone; not stored on
+ * the profile.
+ */
+export interface WeighedOn {
+  weighedOn?: string
+}
+
 export type FitnessProfileField = keyof FitnessProfileInput
 
 /** A PATCH body: only changed fields. `experienceLevel: null` clears the level. */
-export type FitnessProfileUpdate = Partial<Omit<FitnessProfileInput, 'experienceLevel'>> & { experienceLevel?: ExperienceLevel | null }
+export type FitnessProfileUpdate = Partial<Omit<FitnessProfileInput, 'experienceLevel'>> & WeighedOn & { experienceLevel?: ExperienceLevel | null }
 
 /** The stored profile as returned by the API. */
 export interface FitnessProfile extends Omit<FitnessProfileInput, 'birthYear' | 'experienceLevel'> {

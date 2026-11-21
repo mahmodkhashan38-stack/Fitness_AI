@@ -9,6 +9,9 @@ import { ROUTES } from '@/constants/routes'
 import { ProfileHeader } from '@/features/account/ProfileHeader'
 import ProfileSectionCard, { SummaryList } from '@/features/account/ProfileSectionCard'
 import { FitnessSectionForm, PersonalInfoForm } from '@/features/account/ProfileSectionForms'
+import SecurityCard from '@/features/account/SecurityCard'
+import { useWeightHistory } from '@/features/account/useWeightHistory'
+import WeightHistoryCard from '@/features/account/WeightHistoryCard'
 import { useAsyncTask } from '@/hooks/useAsyncTask'
 import { useAuth } from '@/hooks/useAuth'
 import { getErrorFeedback } from '@/services/api/error-feedback'
@@ -38,6 +41,8 @@ function ProfileView() {
   // Field to focus when a card's form opens from a shortcut rather than its Edit button.
   const [focusField, setFocusField] = useState<FitnessProfileField | undefined>()
   const [status, setStatus] = useState<{ section: SectionId; text: string } | null>(null)
+  // FIT-16: each history change returns the profile (the latest entry is the current weight).
+  const weightHistory = useWeightHistory(setSaved)
 
   useEffect(() => {
     void run()
@@ -73,6 +78,8 @@ function ProfileView() {
         onCancel={() => finish(section, false)}
         onSaved={(updated) => {
           if (updated) setSaved(updated)
+          // A saved weight is recorded in the history (FIT-16): show the new entry.
+          if (updated && updated.weightKg !== profile.weightKg) void weightHistory.reload()
           finish(section, updated !== null)
         }}
       />
@@ -189,18 +196,20 @@ function ProfileView() {
         <div className="flex flex-col gap-4 md:gap-6">
           {personal}
           {fitnessCards?.body}
+          {fitnessCards && <WeightHistoryCard history={weightHistory} />}
         </div>
         <div className="flex flex-col gap-4 md:gap-6">
           {fitnessCards?.goals}
           {fitnessCards?.training}
           {account}
+          <SecurityCard email={user.email} />
         </div>
       </div>
     </section>
   )
 }
 
-/** Email, appearance and logging out. No new account operations in FIT-13 (password and sessions: FIT-16). */
+/** Email, appearance and logging out (password and sessions: the Security card, FIT-16). */
 function AccountSettingsCard({ user }: { user: AuthUser }) {
   const { logout } = useAuth()
   const navigate = useNavigate()

@@ -8,12 +8,28 @@ import { ThemeContext, type ThemeContextValue } from '@/hooks/useTheme'
 import { ApiError } from '@/services/api/errors'
 import { createAuthValue, TEST_USER, TestAuthProvider } from '@/test/auth'
 import { birthYearFor, LEGACY_PROFILE, TEST_PROFILE } from '@/test/fitness-profile'
+import { localDate } from '@/utils/weight'
 
-let fetchMock: ReturnType<typeof vi.fn>
+/** Fitness-profile requests, answered in order by each test (`mockResolvedValueOnce`). */
+let fetchMock: ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>
+/** Weight-history and session lists (FIT-16 cards), answered by URL; tests can replace them. */
+let weightHistory: unknown
+let sessions: unknown
 beforeEach(() => {
   vi.stubEnv('VITE_API_BASE_URL', '/api')
   fetchMock = vi.fn()
-  vi.stubGlobal('fetch', fetchMock)
+  weightHistory = { entries: [], total: 0 }
+  sessions = { sessions: [] }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const read = (init?.method ?? 'GET') === 'GET'
+      if (read && url.endsWith('/api/users/me/weight-entries')) return Promise.resolve(json(weightHistory))
+      if (read && url.endsWith('/api/auth/sessions')) return Promise.resolve(json(sessions))
+      return fetchMock(input, init)
+    }),
+  )
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -46,7 +62,7 @@ async function renderProfile(auth: AuthContextValue = createAuthValue(), { settl
 
 const card = (title: string) => screen.getByRole('region', { name: title })
 const stats = () => screen.getByLabelText('Your statistics')
-const field = (label: string) => screen.getByLabelText(label, { exact: false }) as HTMLInputElement
+const field = (label: string) => screen.getByLabelText(label, { exact: false, selector: 'input' }) as HTMLInputElement
 const click = (element: HTMLElement) => act(async () => element.click())
 const patchCalls = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
 
@@ -129,11 +145,11 @@ describe('Profile page: states', () => {
 })
 
 describe('Profile page: section cards', () => {
-  it('shows the five sections with the stored values', async () => {
+  it('shows the sections with the stored values', async () => {
     fetchMock.mockResolvedValueOnce(profileResponse())
     await renderProfile()
     const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    expect(headings).toEqual(['Personal Information', 'Body Information', 'Fitness Goals', 'Training Preferences', 'Account Settings'])
+    expect(headings).toEqual(['Personal Information', 'Body Information', 'Weight History', 'Fitness Goals', 'Training Preferences', 'Account Settings', 'Security'])
     expect(within(card('Personal Information')).getByText(TEST_USER.email)).toBeTruthy()
     expect(within(card('Personal Information')).getByText('November 2026')).toBeTruthy()
     const body = within(card('Body Information'))
@@ -159,7 +175,8 @@ describe('Profile page: section cards', () => {
     await click(within(card('Body Information')).getByRole('button', { name: 'Save' }))
 
     const [[url, init]] = patchCalls() as [[string, RequestInit]]
-    expect([url, JSON.parse(init.body as string)]).toEqual(['/api/users/me/fitness-profile', { weightKg: 63.4 }])
+    // A saved weight carries the user's calendar day, which dates its weight-history entry (FIT-16).
+    expect([url, JSON.parse(init.body as string)]).toEqual(['/api/users/me/fitness-profile', { weightKg: 63.4, weighedOn: localDate() }])
     expect(within(card('Body Information')).getByText('63.4 kg')).toBeTruthy()
     expect(within(stats()).getAllByRole('definition')[0]!.textContent).toBe('63.4 kg')
     expect(within(card('Body Information')).getByRole('status').textContent).toBe('Saved.')
@@ -313,7 +330,7 @@ describe('Profile page: profiles saved before FIT-14 (no birth year yet)', () =>
     fireEvent.change(field('Weight'), { target: { value: '70' } })
     fetchMock.mockResolvedValueOnce(profileResponse({ ...LEGACY_PROFILE, weightKg: 70 }))
     await click(within(card('Body Information')).getByRole('button', { name: 'Save' }))
-    expect(JSON.parse((patchCalls()[0]![1] as RequestInit).body as string)).toEqual({ weightKg: 70 })
+    expect(JSON.parse((patchCalls()[0]![1] as RequestInit).body as string)).toEqual({ weightKg: 70, weighedOn: localDate() })
 
     await click(within(card('Fitness Goals')).getByRole('button', { name: 'Edit fitness goals' }))
     await click(screen.getByRole('radio', { name: 'Fat Loss' }))

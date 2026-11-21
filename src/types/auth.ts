@@ -1,4 +1,4 @@
-import type { FitnessProfileField, FitnessProfileInput } from '@/types/fitness-profile'
+import type { FitnessProfileField, FitnessProfileInput, WeighedOn } from '@/types/fitness-profile'
 
 /** The signed-in user as returned by the API (GET /api/auth/me). Never contains secrets. */
 export interface AuthUser {
@@ -22,7 +22,8 @@ export interface LoginCredentials {
 export interface RegistrationData extends LoginCredentials {
   name: string
   /** Mandatory: an account is only created together with its fitness profile. */
-  profile: FitnessProfileInput
+  /** weighedOn (FIT-16) dates the first weight-history entry in the user's time zone. */
+  profile: FitnessProfileInput & WeighedOn
 }
 
 /**

@@ -7,6 +7,7 @@ import type { AuthContextValue } from '@/hooks/useAuth'
 import { ApiError } from '@/services/api/errors'
 import { createAuthValue, TEST_USER, TestAuthProvider } from '@/test/auth'
 import { birthYearFor } from '@/test/fitness-profile'
+import { localDate } from '@/utils/weight'
 
 function renderForm(form: 'login' | 'register', auth: AuthContextValue, path = `/${form}`) {
   const router = createMemoryRouter(
@@ -320,7 +321,7 @@ describe('RegisterForm (multi-step registration with onboarding)', () => {
       name: 'Alex',
       email: 'alex@example.com',
       password: 'correct horse battery staple',
-      profile: { sex: 'female', birthYear: 1997, heightCm: 175.5, weightKg: 72.4, goal: 'muscle_gain', trainingDaysPerWeek: 4 },
+      profile: { sex: 'female', birthYear: 1997, heightCm: 175.5, weightKg: 72.4, goal: 'muscle_gain', trainingDaysPerWeek: 4, weighedOn: localDate() },
     })
     expect(router.state.location.pathname).toBe('/workouts')
   })

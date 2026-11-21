@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SLOW_THRESHOLD_MS } from '@/constants/auth'
 import { AuthContext, type AuthContextValue, type SessionUnavailability } from '@/hooks/useAuth'
+import * as accountSecurityApi from '@/services/api/account-security'
 import * as authApi from '@/services/api/auth'
 import { isApiError } from '@/services/api/errors'
 import * as fitnessProfileApi from '@/services/api/fitness-profile'
@@ -140,6 +141,11 @@ function AuthProvider({ children }: { children: ReactNode }) {
     setState({ status: 'unauthenticated', user: null })
   }, [])
 
+  const logoutEverywhere = useCallback<AuthContextValue['logoutEverywhere']>(async () => {
+    await accountSecurityApi.logoutEverywhere()
+    setState({ status: 'unauthenticated', user: null })
+  }, [])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status: state.status,
@@ -151,9 +157,10 @@ function AuthProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       updateName,
       logout,
+      logoutEverywhere,
       refresh,
     }),
-    [state, slow, login, register, completeOnboarding, updateName, logout, refresh],
+    [state, slow, login, register, completeOnboarding, updateName, logout, logoutEverywhere, refresh],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

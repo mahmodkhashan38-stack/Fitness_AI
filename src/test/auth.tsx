@@ -24,6 +24,7 @@ export function createAuthValue(overrides: Partial<AuthContextValue> = {}): Auth
     unavailable: null,
     updateName: vi.fn(async (name: string) => ({ ...TEST_USER, name })),
     logout: vi.fn(async () => {}),
+    logoutEverywhere: vi.fn(async () => {}),
     refresh: vi.fn(),
     ...overrides,
   }

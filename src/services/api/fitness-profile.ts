@@ -4,7 +4,7 @@ import { apiClient } from '@/services/api/client'
 import { isApiError } from '@/services/api/errors'
 import type { ApiClient } from '@/services/api/types'
 import type { AuthFormError } from '@/types/auth'
-import type { ExperienceLevel, FitnessGoal, FitnessProfile, FitnessProfileField, FitnessProfileInput, FitnessProfileUpdate, Sex } from '@/types/fitness-profile'
+import type { ExperienceLevel, FitnessGoal, FitnessProfile, FitnessProfileField, FitnessProfileInput, FitnessProfileUpdate, Sex, WeighedOn } from '@/types/fitness-profile'
 
 /**
  * The signed-in user's fitness profile (FIT-12). There is no user id anywhere in these calls:
@@ -73,7 +73,7 @@ export async function getFitnessProfile(options: { signal?: AbortSignal; client?
 }
 
 /** Completes onboarding for an existing account (409 ONBOARDING_ALREADY_COMPLETED if it already has a profile). */
-export function completeOnboarding(input: FitnessProfileInput, client: ApiClient = apiClient): Promise<FitnessProfile> {
+export function completeOnboarding(input: FitnessProfileInput & WeighedOn, client: ApiClient = apiClient): Promise<FitnessProfile> {
   return client.post(PATH, { body: input, parse: parseProfileResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
 }
 

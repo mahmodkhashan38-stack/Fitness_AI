@@ -527,7 +527,7 @@ The design follows the frontend contracts in `src/types/models/`.
 | `workouts` | `userId`, `name`, `date` (Date), `exercises[]` | `{ userId: 1, date: -1 }` | Exercises are embedded subdocuments (`name`, `muscleGroup`, `sets[{ repetitions, weightKg \| null, completed }]`); their `_id` is the frontend `Exercise.id`. Workouts are read and written as a unit; limit e.g. 50 exercises × 50 sets. |
 | `exercises` | — | — | **Not a separate collection for now**: in the frontend model an exercise belongs to one workout. A shared exercise catalogue (names, muscle groups, instructions) can become its own collection later and be referenced by id. |
 | `nutritionEntries` | `userId`, `date` (IsoDate), `foodName`, `serving { amount, unit }`, `caloriesKcal`, `proteinG`, `carbohydratesG`, `fatG`, `loggedAt?` (Date) | `{ userId: 1, date: -1 }` | One document per logged food (unbounded per day, so not embedded). `date` is a proposed addition to the frontend model: `loggedAt` is optional, and daily totals need a local-day key. |
-| `bodyMeasurements` | `userId`, `date` (IsoDate), `weightKg`, `circumferencesCm?`, `bodyFatPercent?` | unique `{ userId: 1, date: -1 }` | One entry per user per day (to confirm with the Progress feature); progress charts read by date range. |
+| `weightentries` (**implemented**, FIT-16) | `userId`, `date` (`YYYY-MM-DD`, the user's day), `weightKg` (30–300, 0.1 kg) | unique `{ userId: 1, date: -1 }` | One entry per user per day. The latest entry is the profile's current weight; both are written in one transaction. Further body measurements (circumferences, body fat) can join this collection or a `bodyMeasurements` one when the Progress feature specifies them. |
 | `coachMessages` | `userId`, `role` (`user` \| `assistant`), `content` | `{ userId: 1, createdAt: -1 }` | `timestamp` in the frontend model maps to `createdAt`. Content length capped. Retention period and a possible `conversationId` to be decided with the AI Coach feature; messages may contain health information, so they are never logged. |
 
 Schemas will use Mongoose validation as the last line of defence; request validation in routes stays the
@@ -594,12 +594,13 @@ Development uses the Vite proxy instead of the Worker (no `PROXY_SECRET`, cookie
 | `src/auth/session-token.ts` | 256-bit tokens; SHA-256 digests are what is stored |
 | `src/auth/cookies.ts` | `__Host-fa_session` (production) / `fa_session` (local), HttpOnly, SameSite=Strict, 14 days |
 | `src/auth/validation.ts` | Body shape (unknown keys rejected), email/name/password rules, NFKC, lone-surrogate rejection |
-| `src/models/user.ts`, `session.ts` | Mongoose models; unique email, unique token hash, TTL on `expiresAt` |
-| `src/services/auth-service.ts` | register / login / logout / session lookup / profile update |
+| `src/models/user.ts`, `session.ts` | Mongoose models; unique email, unique token hash, TTL on `expiresAt`; sessions keep an optional device label and `lastActiveAt` (FIT-16) |
+| `src/auth/device.ts` | Browser/OS label from the User-Agent (the raw header is never stored) |
+| `src/services/auth-service.ts` | register / login / logout / session lookup / profile update; list and end sessions, log out everywhere, change password (FIT-16) |
 | `src/middleware/proxy-gate.ts` | Only the Worker (shared secret) may call the API; decides the client IP |
 | `src/middleware/csrf.ts` | Origin allowlist for unsafe methods; JSON-only bodies |
 | `src/middleware/auth.ts` | `requireAuth` (401 without a valid session), `requireDatabase` (503 while disconnected) |
-| `src/routes/auth.ts` | `/api/auth/*`, `/api/users/me` |
+| `src/routes/auth.ts` | `/api/auth/*` (incl. `sessions`, `logout-all`, `password`), `/api/users/me` |
 
 Rule for every future endpoint with user data: mount it behind `requireAuth`, take the user id only from
 `authenticated(res).userId`, and include it in every query filter. Never accept a user id from the request.
@@ -645,6 +646,15 @@ Contracts, validation rules and test results: [fit-12-registration-onboarding-qa
 | `features/auth/RegisterForm.tsx` | features | Four-step registration (values kept across steps; errors jump to their step) |
 | `features/account/*` | features | Onboarding form; Profile page (FIT-13): header with hero, silhouette avatar and statistics, five section cards with in-card editing |
 | `app/auth/AuthGate.tsx` | app | `RequireOnboarding` (app shell) and `OnboardingOnly` (`/onboarding`); `/onboarding` is never a redirect target, so no loops |
+
+### Weight history (FIT-16)
+
+| Path | Responsibility |
+|---|---|
+| `backend/src/weight/*`, `models/weight-entry.ts` | Date and weight rules, entry model |
+| `backend/src/services/weight-entry-service.ts`, `routes/weight-entries.ts` | `GET`/`POST /api/users/me/weight-entries`, `PATCH`/`DELETE …/:id`; keeps the profile's weight equal to the latest entry |
+| `src/services/api/weight-entries.ts`, `features/account/useWeightHistory.ts` | Client contract and state |
+| `features/account/WeightHistoryCard.tsx`, `WeightChart.tsx`, `SecurityCard.tsx` | Profile page cards |
 
 Future modules read the profile through `getFitnessProfile(userId)` (or the API) with the session's user id;
 fitness endpoints should answer `409 ONBOARDING_REQUIRED` when it is missing.

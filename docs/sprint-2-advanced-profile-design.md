@@ -1,6 +1,6 @@
 # Sprint 2 — Advanced Profile: design requirements
 
-Status: **FIT-13, FIT-14 and FIT-15 implemented** (see their implementation notes below); FIT-16 and FIT-17 not started. Sprint 2 builds on FIT-11 (authentication) and FIT-12
+Status: **FIT-13 to FIT-16 implemented** (see their implementation notes below); FIT-17 not started. Sprint 2 builds on FIT-11 (authentication) and FIT-12
 (mandatory fitness profile). Every ticket must keep FIT-11 and FIT-12 behaviour, data and tests intact.
 
 | Ticket | Title | Status |
@@ -8,7 +8,7 @@ Status: **FIT-13, FIT-14 and FIT-15 implemented** (see their implementation note
 | FIT-13 | Advanced Profile page (hero, avatar, summary, statistics, section cards) | Implemented (placeholder hero until the licensed image arrives) |
 | FIT-14 | Personal and Body Information Management | Implemented (birth year instead of a stored age) |
 | FIT-15 | Fitness Goals and Training Preferences | Implemented (optional experience level) |
-| FIT-16 | Body Weight History and Account Security | Outline, to be detailed |
+| FIT-16 | Body Weight History and Account Security | Implemented (weight history card, Security card) |
 | FIT-17 | QA and Deployment | Outline, to be detailed |
 
 Principles for the whole sprint:
@@ -77,10 +77,12 @@ so the user never loses their place. Only one card is in edit mode at a time.
 | Card | Shows (FIT-13) | Editing in FIT-13 | Extended by |
 |---|---|---|---|
 | Personal Information | Name, email (read-only), member since | Name, via the existing `PATCH /api/users/me` | FIT-14 |
-| Body Information | Sex, birth year, age (derived), height, weight | FIT-12 fields with birth year (FIT-14) and `PATCH /api/users/me/fitness-profile` | FIT-16 (weight history) |
+| Body Information | Sex, birth year, age (derived), height, weight | FIT-12 fields with birth year (FIT-14) and `PATCH /api/users/me/fitness-profile`; a changed weight also records that day's history entry (FIT-16) | — |
+| Weight History (FIT-16) | Summary, chart and list of the user's own entries; add, edit, delete | `/api/users/me/weight-entries` | — |
 | Fitness Goals | Main goal | Existing FIT-12 field and PATCH | FIT-15 |
 | Training Preferences | Training days per week, experience level | FIT-12 field and FIT-15 optional `experienceLevel`, same PATCH | Further preferences when a feature needs them |
-| Account Settings | Email, theme, log out | No new account operations; links to the existing Settings page for theme | FIT-16 (password, sessions) |
+| Account Settings | Email, theme, log out | No new account operations; links to the existing Settings page for theme | — |
+| Security (FIT-16) | Change password, active sessions, log out everywhere | `/api/auth/password`, `/api/auth/sessions`, `/api/auth/logout-all` | — |
 
 - **FIT-12 functionality is preserved:** the same validation rules and messages, the same API calls, PATCH of
   changed fields only, the success message, focus on the first invalid field, and double-submit protection. The
@@ -215,7 +217,7 @@ Details, contract and test results: [fit-15-experience-level-qa-report.md](fit-1
 - **Deployment:** two stages again, backend first (the FIT-14 API rejects the new field as unknown).
 
 
-## FIT-16 — Body Weight History and Account Security (outline)
+## FIT-16 — Body Weight History and Account Security
 
 Goal: track real weight changes over time and give users control over account access.
 
@@ -225,6 +227,35 @@ Goal: track real weight changes over time and give users control over account ac
 - **Account security:** change password (current password required; Argon2id; other sessions revoked), view and
   end other active sessions, and log out everywhere. Rate limits and CSRF rules as in FIT-11.
 - Tests: ownership and isolation, validation, session revocation.
+
+### FIT-16 decisions (product owner)
+
+- **The latest entry is the current weight.** Saving a weight in the Body Information card records that day's
+  entry; adding, editing or deleting entries keeps the profile's weight equal to the latest entry (deleting the
+  last remaining entry leaves the profile's weight as it is).
+- **Existing users start with an empty history.** Nothing is backdated or invented from the stored weight; the
+  first entry appears when they next save a weight or add one.
+- **Display:** a small chart plus a list, built with SVG (no chart library).
+- **Sessions** show a device label (browser and operating system parsed from the User-Agent; the raw string is
+  not stored; no IP address or location) and when they were last active.
+- Engineering defaults: new passwords follow the registration rules (12–128 characters); after a password change
+  this device stays signed in (new token) and every other session ends; wrong current passwords are rate-limited;
+  no future dates; no notes field.
+
+### FIT-16 implementation notes
+
+Details, contract and test results: [fit-16-weight-history-security-qa-report.md](fit-16-weight-history-security-qa-report.md).
+
+- New collection `weightentries` (`userId`, `date` as `YYYY-MM-DD`, `weightKg`), unique `{ userId: 1, date: -1 }`.
+  Every change and the profile's weight are written in one transaction.
+- Registration, onboarding and a profile `PATCH` with a weight accept an optional `weighedOn` (the user's local
+  day) and record that entry; without it the UTC day is used (older clients).
+- `sessions` gain optional `device` and `lastActiveAt` (updated at most every 5 minutes). Sessions created
+  before FIT-16 show "Unknown device" until they end.
+- UI: a Weight History card after Body Information and a Security card after Account Settings on the Profile
+  page.
+- **Deployment:** two stages, backend first (the FIT-15 API rejects `weighedOn` as an unknown field). The change
+  is additive; no migration.
 
 ## FIT-17 — QA and Deployment (outline)
 
@@ -245,5 +276,5 @@ Goal: track real weight changes over time and give users control over account ac
 | Profile UI design reference image | Product owner | Not received yet; FIT-13 follows section 6 and needs a visual comparison once it arrives |
 | Full-resolution licensed hero image | Product owner | Pending; placeholder until then |
 | Hero image licence and attribution terms | Product owner | To confirm before release |
-| Detailed requirements for FIT-15 to FIT-17 | Product owner | Outlines above, to be confirmed |
+| Detailed requirements for FIT-17 | Product owner | Outline above, to be confirmed |
 | Remove the pre-FIT-14 `age` input from the API | Engineering | After installed apps have updated (e.g. with FIT-17); responses keep `age` |

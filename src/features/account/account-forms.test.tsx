@@ -5,6 +5,7 @@ import OnboardingForm from '@/features/account/OnboardingForm'
 import type { AuthContextValue } from '@/hooks/useAuth'
 import { ApiError } from '@/services/api/errors'
 import { createAuthValue, TEST_USER, TestAuthProvider } from '@/test/auth'
+import { localDate } from '@/utils/weight'
 
 const field = (label: string) => screen.getByLabelText(label, { exact: false }) as HTMLInputElement
 const type = (label: string, value: string) => fireEvent.change(field(label), { target: { value } })
@@ -57,7 +58,7 @@ describe('OnboardingForm (existing accounts)', () => {
     renderOnboarding(complete)
     await fillProfile()
     await submitOnboarding()
-    expect(complete).toHaveBeenCalledWith({ sex: 'male', birthYear: 1982, heightCm: 181, weightKg: 90.5, goal: 'general_fitness', trainingDaysPerWeek: 0 })
+    expect(complete).toHaveBeenCalledWith({ sex: 'male', birthYear: 1982, heightCm: 181, weightKg: 90.5, goal: 'general_fitness', trainingDaysPerWeek: 0, weighedOn: localDate() })
   })
 
   it('shows server field errors next to the field', async () => {

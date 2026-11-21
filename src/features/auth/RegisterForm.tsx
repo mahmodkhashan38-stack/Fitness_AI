@@ -12,6 +12,7 @@ import type { AuthField, AuthFormError, RegistrationField } from '@/types/auth'
 import type { FitnessProfileErrors, FitnessProfileField, FitnessProfileFormValues } from '@/types/fitness-profile'
 import { validateDisplayName } from '@/utils/account'
 import { describeProfile, EMPTY_PROFILE_FORM, toProfileInput, validateProfileForm } from '@/utils/fitness-profile'
+import { localDate } from '@/utils/weight'
 
 type Errors = AuthFormError<RegistrationField>['fields']
 
@@ -78,7 +79,7 @@ function RegisterForm() {
 
   const form = useAuthForm<unknown, RegistrationField>({
     validate: validateAll,
-    submit: () => register({ name: name.trim(), email: email.trim(), password, profile: toProfileInput(profile) }),
+    submit: () => register({ name: name.trim(), email: email.trim(), password, profile: { ...toProfileInput(profile), weighedOn: localDate() } }),
     fieldOrder: FIELD_ORDER,
     // Client or server errors: show the step containing the first problem (e.g. "email taken" → step 1).
     onErrors: (fields) => {

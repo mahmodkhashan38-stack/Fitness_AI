@@ -8,6 +8,7 @@ import { toAuthFormError } from '@/services/api/auth'
 import { updateFitnessProfile } from '@/services/api/fitness-profile'
 import type { FitnessProfile, FitnessProfileField } from '@/types/fitness-profile'
 import { NAME_MAX_LENGTH, validateDisplayName } from '@/utils/account'
+import { localDate } from '@/utils/weight'
 import { changedProfileFields, toProfileFormValues } from '@/utils/fitness-profile'
 
 /** Moves focus to the requested field, or else the first one, when an edit form opens. */
@@ -149,6 +150,8 @@ export function FitnessSectionForm({
     validation: { birthYearOptional: missingBirthYear },
     save: async (values) => {
       const changes = changedProfileFields(profile, values)
+      // A saved weight is recorded as today's weight-history entry (FIT-16), dated in the user's time zone.
+      if (changes.weightKg !== undefined) changes.weighedOn = localDate()
       onSaved(Object.keys(changes).length === 0 ? null : await updateFitnessProfile(changes))
     },
   })

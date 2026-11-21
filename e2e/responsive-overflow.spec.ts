@@ -54,7 +54,7 @@ async function registerUntil(page: Page, step: 'body' | 'goals' | 'review') {
   await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
 }
 
-const { standard, longDetails, legacy, onboarding } = ACCOUNTS
+const { standard, longDetails, legacy, onboarding, history } = ACCOUNTS
 
 const SCENARIOS: Scenario[] = [
   // Public pages
@@ -107,6 +107,65 @@ const SCENARIOS: Scenario[] = [
     ready: async (page) => {
       await region(page, 'Body Information').getByRole('button', { name: 'Add birth year' }).click()
       await expect(page.getByLabel('Birth year')).toBeFocused()
+    },
+  },
+
+  // Weight history and security (FIT-16)
+  {
+    name: 'profile: weight history with chart, all entries shown',
+    account: history,
+    path: '/profile',
+    ready: async (page) => {
+      await expect(region(page, 'Weight History').getByRole('img')).toBeVisible()
+      await region(page, 'Weight History').getByRole('button', { name: /^Show all/ }).click()
+    },
+  },
+  {
+    name: 'profile: add weight entry with errors',
+    account: history,
+    path: '/profile',
+    ready: async (page) => {
+      await region(page, 'Weight History').getByRole('button', { name: 'Add entry' }).click()
+      await page.getByRole('form', { name: 'Add an entry' }).getByRole('button', { name: 'Add entry' }).click()
+      await expect(page.getByText('Enter your weight in kilograms.')).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: edit weight entry',
+    account: history,
+    path: '/profile',
+    ready: async (page) => {
+      await region(page, 'Weight History').getByRole('button', { name: /^Edit the entry for/ }).first().click()
+      await expect(page.getByRole('form', { name: /^Edit the entry for/ })).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: delete weight entry confirmation',
+    account: history,
+    path: '/profile',
+    ready: async (page) => {
+      await region(page, 'Weight History').getByRole('button', { name: /^Delete the entry for/ }).first().click()
+      await expect(page.getByRole('group', { name: /^Delete the entry for/ })).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: change password with errors, sessions listed',
+    account: history,
+    path: '/profile',
+    ready: async (page) => {
+      await expect(region(page, 'Security').getByText('Samsung Internet on Android')).toBeVisible()
+      await region(page, 'Security').getByRole('button', { name: 'Change password' }).click()
+      await page.getByRole('form', { name: 'Change password' }).getByRole('button', { name: 'Change password' }).click()
+      await expect(page.getByText('Enter your current password.')).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: log out everywhere confirmation',
+    account: history,
+    path: '/profile',
+    ready: async (page) => {
+      await region(page, 'Security').getByRole('button', { name: 'Log out everywhere' }).click()
+      await expect(page.getByRole('group', { name: 'Log out everywhere?' })).toBeVisible()
     },
   },
 

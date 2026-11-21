@@ -6,6 +6,7 @@ import ThemeProvider from '@/app/providers/ThemeProvider'
 import { routes } from '@/app/router'
 import type { AuthContextValue } from '@/hooks/useAuth'
 import { createAuthValue, TEST_USER, TestAuthProvider } from '@/test/auth'
+import { localDate } from '@/utils/weight'
 
 function renderApp(path: string, auth: AuthContextValue) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -121,7 +122,7 @@ describe('real routes for an account without a fitness profile', () => {
     await choose(/^Training days per week/, '2')
     await act(async () => screen.getByRole('button', { name: 'Save and continue' }).click())
 
-    expect(save).toHaveBeenCalledWith({ sex: 'female', birthYear: 1993, heightCm: 165, weightKg: 58, goal: 'maintenance', trainingDaysPerWeek: 2 })
+    expect(save).toHaveBeenCalledWith({ sex: 'female', birthYear: 1993, heightCm: 165, weightKg: 58, goal: 'maintenance', trainingDaysPerWeek: 2, weighedOn: localDate() })
     await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/workouts?week=2'))
     expect(screen.getByRole('heading', { level: 1, name: 'Workouts' })).toBeTruthy()
     expect(screen.getAllByRole('navigation', { name: 'Primary' }).length).toBeGreaterThan(0)

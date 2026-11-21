@@ -1,5 +1,5 @@
 import type { AuthStatus, AuthUser, LoginCredentials, RegistrationData } from '@/types/auth'
-import type { FitnessProfileInput } from '@/types/fitness-profile'
+import type { FitnessProfileInput, WeighedOn } from '@/types/fitness-profile'
 import { createStrictContext } from '@/utils/create-strict-context'
 
 /** The session check failed temporarily: neither signed in nor signed out. */
@@ -29,11 +29,13 @@ export interface AuthContextValue {
    * complete. Also resolves if the server says it was already completed (e.g. in another tab).
    * Throws ApiError otherwise (map with toFitnessProfileFormError).
    */
-  completeOnboarding: (profile: FitnessProfileInput) => Promise<void>
+  completeOnboarding: (profile: FitnessProfileInput & WeighedOn) => Promise<void>
   /** Changes the display name and updates the signed-in user everywhere. Throws ApiError (map with toAuthFormError). */
   updateName: (name: string) => Promise<AuthUser>
   /** Ends the server-side session. Throws ApiError if the server can't be reached. */
   logout: () => Promise<void>
+  /** Ends every session of the account, this one included (FIT-16), then behaves like logout. */
+  logoutEverywhere: () => Promise<void>
   /** Checks the session again now (e.g. a Retry button). */
   refresh: () => void
 }

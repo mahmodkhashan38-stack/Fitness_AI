@@ -4,6 +4,7 @@ import { Alert, Button, Divider } from '@/components/ui'
 import { useProfileForm } from '@/features/account/useProfileForm'
 import { useAuth } from '@/hooks/useAuth'
 import { EMPTY_PROFILE_FORM, toProfileInput } from '@/utils/fitness-profile'
+import { localDate } from '@/utils/weight'
 
 /**
  * Fitness onboarding for accounts created before FIT-12. On success the auth state reports
@@ -11,7 +12,7 @@ import { EMPTY_PROFILE_FORM, toProfileInput } from '@/utils/fitness-profile'
  */
 function OnboardingForm() {
   const { completeOnboarding } = useAuth()
-  const form = useProfileForm({ initialValues: EMPTY_PROFILE_FORM, save: (values) => completeOnboarding(toProfileInput(values)) })
+  const form = useProfileForm({ initialValues: EMPTY_PROFILE_FORM, save: (values) => completeOnboarding({ ...toProfileInput(values), weighedOn: localDate() }) })
 
   return (
     <form
