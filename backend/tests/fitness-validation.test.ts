@@ -138,6 +138,39 @@ describe('birth year (FIT-14)', () => {
   })
 })
 
+describe('experience level (FIT-15)', () => {
+  it('is optional in a complete profile: absent or null means not set', () => {
+    expect(fieldsFor(validProfile()).result).not.toHaveProperty('experienceLevel')
+    expect(fieldsFor(validProfile({ experienceLevel: null })).result).not.toHaveProperty('experienceLevel')
+    for (const level of ['beginner', 'intermediate', 'advanced']) {
+      expect(fieldsFor(validProfile({ experienceLevel: level })).result).toMatchObject({ experienceLevel: level })
+    }
+  })
+
+  it('reports an invalid level together with other problems', () => {
+    expect(fieldsFor(validProfile({ experienceLevel: 'expert', goal: 'x' })).fields).toEqual({
+      goal: 'Choose your main goal.',
+      experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.',
+    })
+  })
+
+  it('can be set or cleared on its own in an update', () => {
+    expect(parseFitnessProfileUpdate({ experienceLevel: 'advanced' })).toEqual({ experienceLevel: 'advanced' })
+    expect(parseFitnessProfileUpdate({ experienceLevel: null })).toEqual({ experienceLevel: null })
+    expect(errorOf(() => parseFitnessProfileUpdate({ experienceLevel: 'ADVANCED' })).fields).toEqual({
+      experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.',
+    })
+  })
+
+  it('is optional in the schema but limited to the three levels', async () => {
+    const base = { userId: new mongoose.Types.ObjectId(), onboardingCompletedAt: new Date() }
+    await expect(new FitnessProfileModel({ ...validProfile(), ...base }).validate()).resolves.toBeUndefined()
+    await expect(new FitnessProfileModel({ ...validProfile({ experienceLevel: 'advanced' }), ...base }).validate()).resolves.toBeUndefined()
+    const error = await new FitnessProfileModel({ ...validProfile({ experienceLevel: 'guru' }), ...base }).validate().catch((caught: unknown) => caught as Error)
+    expect(error!.message).toMatch(/experienceLevel is invalid/)
+  })
+})
+
 describe('parseOnboarding', () => {
   it('requires every field', () => {
     expect(parseOnboarding(validProfile())).toEqual(validProfile())

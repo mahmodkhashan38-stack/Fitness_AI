@@ -9,9 +9,12 @@ import { readObject, validationError } from '../utils/validation.js'
 
 export const SEXES = ['male', 'female'] as const
 export const GOALS = ['muscle_gain', 'fat_loss', 'maintenance', 'general_fitness'] as const
+/** FIT-15. Optional: profiles may have none (nothing is assumed for existing users). */
+export const EXPERIENCE_LEVELS = ['beginner', 'intermediate', 'advanced'] as const
 
 export type Sex = (typeof SEXES)[number]
 export type FitnessGoal = (typeof GOALS)[number]
+export type ExperienceLevel = (typeof EXPERIENCE_LEVELS)[number]
 
 /** Inclusive ranges. Age 16+: the app's plans and future nutrition targets are designed for adults and older teens. */
 export const PROFILE_LIMITS = {
@@ -45,6 +48,8 @@ interface ProfileBase {
   goal: FitnessGoal
   /** Whole days, 0–7. */
   trainingDaysPerWeek: number
+  /** Optional (FIT-15); absent when the user hasn't chosen one. */
+  experienceLevel?: ExperienceLevel
 }
 
 /**
@@ -54,15 +59,22 @@ interface ProfileBase {
  */
 export type FitnessProfileInput = ProfileBase & ({ birthYear: number; age?: undefined } | { age: number; birthYear?: undefined })
 
-/** A partial update. At most one of `birthYear` and `age`. */
-export type FitnessProfileUpdate = Partial<ProfileBase> & { birthYear?: number; age?: number }
+/** A partial update. At most one of `birthYear` and `age`. `experienceLevel: null` clears the level. */
+export type FitnessProfileUpdate = Partial<Omit<ProfileBase, 'experienceLevel'>> & {
+  birthYear?: number
+  age?: number
+  experienceLevel?: ExperienceLevel | null
+}
 
 /** The profile fields of the current API, in the order they are presented and validated. */
 export const PROFILE_FIELDS = ['sex', 'birthYear', 'heightCm', 'weightKg', 'goal', 'trainingDaysPerWeek'] as const
 export type FitnessProfileField = (typeof PROFILE_FIELDS)[number]
 
-/** Accepted keys: the current fields plus the pre-FIT-14 `age`. */
-const ACCEPTED_KEYS: readonly string[] = [...PROFILE_FIELDS, 'age']
+/** Optional fields (FIT-15): may be omitted; `null` means "not set". */
+export const OPTIONAL_PROFILE_FIELDS = ['experienceLevel'] as const
+
+/** Accepted keys: the current fields, the optional ones, and the pre-FIT-14 `age`. */
+const ACCEPTED_KEYS: readonly string[] = [...PROFILE_FIELDS, ...OPTIONAL_PROFILE_FIELDS, 'age']
 
 type NumberField = 'age' | 'heightCm' | 'weightKg' | 'trainingDaysPerWeek'
 type ValueField = Exclude<FitnessProfileField, 'birthYear'>
@@ -85,6 +97,18 @@ const OUT_OF_RANGE: Record<NumberField, string> = {
 }
 
 const BOTH_AGE_FIELDS = 'Send a birth year or an age, not both.'
+const INVALID_EXPERIENCE_LEVEL = 'Choose Beginner, Intermediate or Advanced, or leave it empty.'
+
+/**
+ * The optional experience level: a valid level, `null` (not set), or absent. Returns undefined
+ * when absent or invalid (the problem is added to `fields`).
+ */
+function readExperienceLevel(value: unknown, fields: Record<string, string>): ExperienceLevel | null | undefined {
+  if (value === undefined || value === null) return value
+  if (isOneOf(EXPERIENCE_LEVELS, value)) return value
+  fields.experienceLevel = INVALID_EXPERIENCE_LEVEL
+  return undefined
+}
 
 const isOneOf = <T extends string>(options: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (options as readonly string[]).includes(value)
@@ -176,6 +200,10 @@ export function parseFitnessProfile(value: unknown, fields: Record<string, strin
     else if (field === 'birthYear') Object.assign(result, parsed)
     else result[field] = parsed
   }
+  // Optional: stored only when chosen (null and absent both mean "not set").
+  const experienceLevel = readExperienceLevel(data.experienceLevel, fields)
+  if (experienceLevel) result.experienceLevel = experienceLevel
+  else if (fields.experienceLevel) valid = false
   return valid ? (result as unknown as FitnessProfileInput) : null
 }
 
@@ -203,6 +231,10 @@ export function parseFitnessProfileUpdate(body: unknown, now: Date = new Date())
       const parsed = readField(field, data[field], fields)
       if (parsed !== undefined) update[field] = parsed
     }
+  }
+  if (data.experienceLevel !== undefined) {
+    const experienceLevel = readExperienceLevel(data.experienceLevel, fields)
+    if (experienceLevel !== undefined) update.experienceLevel = experienceLevel
   }
   if (Object.keys(fields).length > 0) throw validationError(fields)
   return update as FitnessProfileUpdate

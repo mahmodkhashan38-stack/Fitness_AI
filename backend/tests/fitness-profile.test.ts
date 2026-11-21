@@ -50,6 +50,7 @@ type Profile = {
   weightKg: number
   goal: string
   trainingDaysPerWeek: number
+  experienceLevel: string | null
   onboardingCompleted: boolean
   onboardingCompletedAt: string
   updatedAt: string
@@ -109,6 +110,7 @@ describe('registration with mandatory onboarding', () => {
       profile: {
         ...validProfile(),
         age: 29,
+        experienceLevel: null,
         onboardingCompleted: true,
         onboardingCompletedAt: expect.any(String),
         updatedAt: expect.any(String),
@@ -535,5 +537,80 @@ describe('birth year and profiles from before FIT-14', () => {
     await client.patch(PROFILE_PATH, { birthYear: 1800 })
     const log = logLines.join('\n')
     for (const value of ['1987', '1986', '1800']) expect(log).not.toContain(value)
+  })
+})
+
+describe('experience level (FIT-15)', () => {
+  const stored = async () => FitnessProfileModel.findOne().lean()
+
+  it('is optional at registration: omitted or null stores nothing and reads as null', async () => {
+    for (const [email, experienceLevel] of [['a@example.com', undefined], ['b@example.com', null]] as const) {
+      const client = await registered({ email, profile: validProfile({ experienceLevel }) })
+      expect((await client.get<ProfileBody>(PROFILE_PATH)).body.profile.experienceLevel).toBeNull()
+    }
+    for (const doc of await FitnessProfileModel.find().lean()) expect(doc).not.toHaveProperty('experienceLevel')
+  })
+
+  it('is stored when chosen at registration and at onboarding', async () => {
+    const client = await registered({ profile: validProfile({ experienceLevel: 'intermediate' }) })
+    expect((await client.get<ProfileBody>(PROFILE_PATH)).body.profile.experienceLevel).toBe('intermediate')
+
+    await legacyUser()
+    const { client: onboarding } = await loggedIn('legacy@example.com')
+    const response = await onboarding.post<ProfileBody>(PROFILE_PATH, validProfile({ experienceLevel: 'advanced' }))
+    expect(response.status).toBe(201)
+    expect(response.body.profile.experienceLevel).toBe('advanced')
+  })
+
+  it('can be set, changed and cleared with PATCH, touching nothing else', async () => {
+    const client = await registered()
+    const before = await stored()
+
+    let response = await client.patch<ProfileBody>(PROFILE_PATH, { experienceLevel: 'beginner' })
+    expect(response.status).toBe(200)
+    expect(response.body.profile).toMatchObject({ experienceLevel: 'beginner', weightKg: before!.weightKg, goal: before!.goal })
+
+    response = await client.patch<ProfileBody>(PROFILE_PATH, { experienceLevel: 'advanced', trainingDaysPerWeek: 5 })
+    expect(response.body.profile).toMatchObject({ experienceLevel: 'advanced', trainingDaysPerWeek: 5 })
+
+    // null clears it: the field is removed, not stored as null.
+    response = await client.patch<ProfileBody>(PROFILE_PATH, { experienceLevel: null })
+    expect(response.status).toBe(200)
+    expect(response.body.profile.experienceLevel).toBeNull()
+    const after = await stored()
+    expect(after).not.toHaveProperty('experienceLevel')
+    expect(after).toMatchObject({ trainingDaysPerWeek: 5, birthYear: before!.birthYear, weightKg: before!.weightKg })
+  })
+
+  it.each([['expert'], ['Beginner'], [1], [true], [['beginner']], [{}], ['']])('rejects %j and changes nothing', async (value) => {
+    const client = await registered({ profile: validProfile({ experienceLevel: 'beginner' }) })
+    const response = await client.patch<ErrorBody>(PROFILE_PATH, { experienceLevel: value, weightKg: 99 })
+    expect(response.status).toBe(400)
+    expect(response.body.error.fields).toEqual({ experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.' })
+    expect(await stored()).toMatchObject({ experienceLevel: 'beginner', weightKg: 61.5 })
+  })
+
+  it('rejects an invalid level at registration and creates no account', async () => {
+    const client = createClient(running.url)
+    const response = await client.post<ErrorBody>('/api/auth/register', validRegistration({ profile: validProfile({ experienceLevel: 'pro' }) }))
+    expect(response.status).toBe(400)
+    expect(response.body.error.fields).toEqual({ experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.' })
+    expect(await UserModel.countDocuments()).toBe(0)
+    expect(await FitnessProfileModel.countDocuments()).toBe(0)
+  })
+
+  it('keeps profiles saved before FIT-15 readable and editable (no migration)', async () => {
+    const client = await registered()
+    const user = await UserModel.findOne({ email: 'alex@example.com' }).lean()
+    await FitnessProfileModel.collection.updateOne({ userId: user!._id }, { $unset: { experienceLevel: '' } })
+    expect((await client.get<ProfileBody>(PROFILE_PATH)).body.profile.experienceLevel).toBeNull()
+    expect((await client.patch<ProfileBody>(PROFILE_PATH, { goal: 'fat_loss' })).body.profile).toMatchObject({ goal: 'fat_loss', experienceLevel: null })
+  })
+
+  it('is per user: one user can never change another user’s level', async () => {
+    const alex = await registered()
+    const sam = await registered({ email: 'sam@example.com', profile: validProfile({ experienceLevel: 'advanced' }) })
+    expect((await alex.patch<ProfileBody>(PROFILE_PATH, { experienceLevel: null })).status).toBe(200)
+    expect((await sam.get<ProfileBody>(PROFILE_PATH)).body.profile.experienceLevel).toBe('advanced')
   })
 })

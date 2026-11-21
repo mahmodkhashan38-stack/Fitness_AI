@@ -1,5 +1,5 @@
 import { Schema, model, type Types } from 'mongoose'
-import { ageInYear, GOALS, PROFILE_LIMITS, SEXES, type FitnessGoal, type Sex } from '../fitness/validation.js'
+import { ageInYear, EXPERIENCE_LEVELS, GOALS, PROFILE_LIMITS, SEXES, type ExperienceLevel, type FitnessGoal, type Sex } from '../fitness/validation.js'
 
 /**
  * A user's fitness profile (FIT-12): one per user, in its own collection so future modules
@@ -26,6 +26,8 @@ export interface FitnessProfile {
   weightKg: number
   goal: FitnessGoal
   trainingDaysPerWeek: number
+  /** Optional (FIT-15). Absent until the user chooses one; profiles before FIT-15 have none. */
+  experienceLevel?: ExperienceLevel
   /** When onboarding was completed (registration or the onboarding flow for existing users). */
   onboardingCompletedAt: Date
   createdAt: Date
@@ -52,6 +54,7 @@ const fitnessProfileSchema = new Schema<FitnessProfile>(
     weightKg: { type: Number, required: true, ...range('weightKg') },
     goal: { type: String, required: true, enum: { values: GOALS, message: 'goal is invalid' } },
     trainingDaysPerWeek: { type: Number, required: true, ...range('trainingDaysPerWeek'), validate: integer('trainingDaysPerWeek') },
+    experienceLevel: { type: String, enum: { values: EXPERIENCE_LEVELS, message: 'experienceLevel is invalid' } },
     onboardingCompletedAt: { type: Date, required: true, immutable: true },
   },
   { timestamps: true, strict: 'throw' },
@@ -82,6 +85,8 @@ export interface PublicFitnessProfile {
   weightKg: number
   goal: FitnessGoal
   trainingDaysPerWeek: number
+  /** null until the user chooses one (FIT-15). Clients from before FIT-15 ignore it. */
+  experienceLevel: ExperienceLevel | null
   onboardingCompleted: true
   onboardingCompletedAt: string
   updatedAt: string
@@ -100,6 +105,7 @@ export function toPublicFitnessProfile(profile: FitnessProfile, now: Date = new 
     weightKg: profile.weightKg,
     goal: profile.goal,
     trainingDaysPerWeek: profile.trainingDaysPerWeek,
+    experienceLevel: profile.experienceLevel ?? null,
     onboardingCompleted: true,
     onboardingCompletedAt: profile.onboardingCompletedAt.toISOString(),
     updatedAt: profile.updatedAt.toISOString(),
