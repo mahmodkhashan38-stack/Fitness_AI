@@ -1,4 +1,4 @@
-import { Dumbbell, Target } from 'lucide-react'
+import { Dumbbell, Gauge, Target } from 'lucide-react'
 import { Avatar, Badge, Skeleton } from '@/components/ui'
 import type { AuthUser } from '@/types/auth'
 import type { FitnessProfile } from '@/types/fitness-profile'
@@ -68,11 +68,9 @@ function StatsSkeleton() {
   )
 }
 
-const GOAL_LABEL = (profile: FitnessProfile) => describeProfile(profile).goal
-
 /**
- * Banner, silhouette avatar overlapping it, the user's name and goal, and the statistics.
- * Experience level is not stored yet (FIT-15), so it is not shown.
+ * Banner, silhouette avatar overlapping it, the user's name, goal and (once chosen, FIT-15)
+ * experience level, and the statistics. An unset experience level is simply not shown.
  */
 export function ProfileHeader({
   user,
@@ -104,8 +102,14 @@ export function ProfileHeader({
                 <p className="flex flex-wrap items-center gap-2 text-body-sm text-foreground-muted">
                   <span className="sr-only">Main goal:</span>
                   <Badge variant="primary" icon={<Target aria-hidden="true" />}>
-                    {GOAL_LABEL(profile)}
+                    {describeProfile(profile).goal}
                   </Badge>
+                  {profile.experienceLevel && (
+                    <>
+                      <span className="sr-only">Experience level:</span>
+                      <Badge icon={<Gauge aria-hidden="true" />}>{describeProfile(profile).experienceLevel}</Badge>
+                    </>
+                  )}
                 </p>
               )
             )}

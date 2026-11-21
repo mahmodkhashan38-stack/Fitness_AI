@@ -308,7 +308,7 @@ describe('RegisterForm (multi-step registration with onboarding)', () => {
 
     expect(progress()).toBe('Step 4 of 4: Review')
     const review = screen.getByRole('heading', { level: 2 }).closest('form')!
-    for (const text of ['Alex', 'alex@example.com', 'Female', '1997', '175.5 cm', '72.4 kg', 'Muscle Gain', '4 days']) {
+    for (const text of ['Alex', 'alex@example.com', 'Female', '1997', '175.5 cm', '72.4 kg', 'Muscle Gain', '4 days', 'Not set']) {
       expect(within(review).getByText(text)).toBeTruthy()
     }
     expect(within(review).queryByText('correct horse battery staple')).toBeNull()
@@ -323,6 +323,20 @@ describe('RegisterForm (multi-step registration with onboarding)', () => {
       profile: { sex: 'female', birthYear: 1997, heightCm: 175.5, weightKg: 72.4, goal: 'muscle_gain', trainingDaysPerWeek: 4 },
     })
     expect(router.state.location.pathname).toBe('/workouts')
+  })
+
+  it('the experience level is optional: skipped by default, sent only when chosen (FIT-15)', async () => {
+    const auth = createAuthValue({ status: 'unauthenticated' })
+    renderForm('register', auth)
+    await fillAccount()
+    await fillBody()
+    const group = screen.getByRole('group', { name: /^Experience level/ })
+    expect((within(group).getByRole('radio', { name: 'Not set' }) as HTMLInputElement).checked).toBe(true)
+    await choose(/^Experience level/, 'Intermediate')
+    await fillGoals()
+    expect(within(screen.getByRole('heading', { level: 2 }).closest('form')!).getByText('Intermediate')).toBeTruthy()
+    await submit('Create account')
+    expect(vi.mocked(auth.register).mock.calls[0]![0].profile).toMatchObject({ experienceLevel: 'intermediate' })
   })
 
   it('Edit on the review step returns to that step', async () => {

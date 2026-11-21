@@ -16,6 +16,7 @@ export const TEST_PROFILE_INPUT: FitnessProfileInput = {
 export const TEST_PROFILE: FitnessProfile = {
   ...TEST_PROFILE_INPUT,
   age: 29,
+  experienceLevel: null,
   onboardingCompleted: true,
   onboardingCompletedAt: '2026-11-20T10:00:00.000Z',
   updatedAt: '2026-11-20T10:00:00.000Z',

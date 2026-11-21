@@ -6,6 +6,9 @@ export type Sex = 'male' | 'female'
 
 export type FitnessGoal = 'muscle_gain' | 'fat_loss' | 'maintenance' | 'general_fitness'
 
+/** FIT-15. Optional: nothing is assumed when a user hasn't chosen one. */
+export type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced'
+
 /** What the user submits at registration or onboarding. Metric units only. */
 export interface FitnessProfileInput {
   sex: Sex
@@ -16,12 +19,17 @@ export interface FitnessProfileInput {
   goal: FitnessGoal
   /** Whole days, 0–7. */
   trainingDaysPerWeek: number
+  /** Optional (FIT-15): omitted when not chosen. */
+  experienceLevel?: ExperienceLevel
 }
 
 export type FitnessProfileField = keyof FitnessProfileInput
 
+/** A PATCH body: only changed fields. `experienceLevel: null` clears the level. */
+export type FitnessProfileUpdate = Partial<Omit<FitnessProfileInput, 'experienceLevel'>> & { experienceLevel?: ExperienceLevel | null }
+
 /** The stored profile as returned by the API. */
-export interface FitnessProfile extends Omit<FitnessProfileInput, 'birthYear'> {
+export interface FitnessProfile extends Omit<FitnessProfileInput, 'birthYear' | 'experienceLevel'> {
   /**
    * null for a profile saved before FIT-14 whose user hasn't added a birth year yet; such a
    * profile keeps the age the user entered.
@@ -29,6 +37,8 @@ export interface FitnessProfile extends Omit<FitnessProfileInput, 'birthYear'> {
   birthYear: number | null
   /** Whole years: the age reached this calendar year, or the age as entered when birthYear is null. */
   age: number
+  /** null until the user chooses one (FIT-15). */
+  experienceLevel: ExperienceLevel | null
   onboardingCompleted: true
   /** ISO 8601 instant. */
   onboardingCompletedAt: string
@@ -47,6 +57,8 @@ export interface FitnessProfileFormValues {
   weightKg: string
   goal: FitnessGoal | ''
   trainingDaysPerWeek: string
+  /** '' = not set (allowed: the level is optional). */
+  experienceLevel: ExperienceLevel | ''
 }
 
 export type FitnessProfileErrors = Partial<Record<FitnessProfileField, string>>

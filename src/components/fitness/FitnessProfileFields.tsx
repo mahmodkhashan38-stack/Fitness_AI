@@ -1,5 +1,5 @@
 import { Input, RadioCardGroup } from '@/components/ui'
-import { GOAL_OPTIONS, PROFILE_LIMITS, SEX_OPTIONS, TRAINING_DAY_OPTIONS } from '@/constants/fitness-profile'
+import { EXPERIENCE_LEVEL_OPTIONS, GOAL_OPTIONS, PROFILE_LIMITS, SEX_OPTIONS, TRAINING_DAY_OPTIONS } from '@/constants/fitness-profile'
 import type { FitnessProfileErrors, FitnessProfileField, FitnessProfileFormValues } from '@/types/fitness-profile'
 import { birthYearRange } from '@/utils/fitness-profile'
 
@@ -134,12 +134,43 @@ export function TrainingDaysField({ values, errors, onChange, fieldRef, disabled
   )
 }
 
-/** Main goal and weekly training frequency (registration and onboarding). */
+/** "Not set" is a real choice: the level is optional and nothing is assumed (FIT-15). */
+const EXPERIENCE_CHOICES = [...EXPERIENCE_LEVEL_OPTIONS, { value: '', label: 'Not set', description: 'Skip it for now. You can choose later.' }]
+
+/** Optional training experience (FIT-15): Beginner, Intermediate, Advanced or not set. */
+export function ExperienceLevelField({ values, errors, onChange, fieldRef, disabled }: FitnessProfileFieldsProps) {
+  return (
+    <RadioCardGroup
+      ref={fieldRef?.('experienceLevel')}
+      legend="Experience level (optional)"
+      name="experienceLevel"
+      options={EXPERIENCE_CHOICES}
+      value={values.experienceLevel}
+      onChange={(value) => onChange('experienceLevel', value as FitnessProfileFormValues['experienceLevel'])}
+      disabled={disabled}
+      helperText="How long you’ve been training regularly. Used to tailor future workout plans."
+      error={errors.experienceLevel}
+    />
+  )
+}
+
+/** Weekly training days and experience level (the Profile page's Training Preferences card). */
+export function TrainingPreferencesFields(props: FitnessProfileFieldsProps) {
+  return (
+    <div className="flex flex-col gap-6">
+      <TrainingDaysField {...props} />
+      <ExperienceLevelField {...props} />
+    </div>
+  )
+}
+
+/** Main goal, weekly training frequency and the optional experience level (registration and onboarding). */
 export function GoalFields(props: FitnessProfileFieldsProps) {
   return (
     <div className="flex flex-col gap-6">
       <GoalField {...props} />
       <TrainingDaysField {...props} />
+      <ExperienceLevelField {...props} />
     </div>
   )
 }

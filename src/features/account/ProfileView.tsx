@@ -2,9 +2,9 @@ import { CalendarPlus, Dumbbell, LogOut, Ruler, Settings2, Target, UserRound } f
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import ErrorFallback from '@/components/feedback/ErrorFallback'
-import { BodyMetricsFields, GoalField, TrainingDaysField } from '@/components/fitness/FitnessProfileFields'
+import { BodyMetricsFields, GoalField, TrainingPreferencesFields } from '@/components/fitness/FitnessProfileFields'
 import { Alert, Button, Card, EmptyState, Skeleton, ThemeToggle } from '@/components/ui'
-import { GOAL_OPTIONS, PROFILE_FIELD_LABELS } from '@/constants/fitness-profile'
+import { EXPERIENCE_LEVEL_OPTIONS, GOAL_OPTIONS, PROFILE_FIELD_LABELS } from '@/constants/fitness-profile'
 import { ROUTES } from '@/constants/routes'
 import { ProfileHeader } from '@/features/account/ProfileHeader'
 import ProfileSectionCard, { SummaryList } from '@/features/account/ProfileSectionCard'
@@ -119,6 +119,7 @@ function ProfileView() {
   } else {
     const text = describeProfile(profile)
     const goal = GOAL_OPTIONS.find((option) => option.value === profile.goal)
+    const experience = EXPERIENCE_LEVEL_OPTIONS.find((option) => option.value === profile.experienceLevel)
     fitnessCards = {
       body: (
         <ProfileSectionCard title="Body Information" icon={<Ruler />} {...cardProps('body')} form={fitnessCard('body', BodyMetricsFields)}>
@@ -159,8 +160,19 @@ function ProfileView() {
         </ProfileSectionCard>
       ),
       training: (
-        <ProfileSectionCard title="Training Preferences" icon={<Dumbbell />} {...cardProps('training')} form={fitnessCard('training', TrainingDaysField)}>
-          <SummaryList rows={[{ label: PROFILE_FIELD_LABELS.trainingDaysPerWeek, value: `${text.trainingDaysPerWeek} per week` }]} />
+        <ProfileSectionCard
+          title="Training Preferences"
+          icon={<Dumbbell />}
+          {...cardProps('training')}
+          form={fitnessCard('training', TrainingPreferencesFields)}
+        >
+          <SummaryList
+            rows={[
+              { label: PROFILE_FIELD_LABELS.trainingDaysPerWeek, value: `${text.trainingDaysPerWeek} per week` },
+              { label: PROFILE_FIELD_LABELS.experienceLevel, value: text.experienceLevel },
+            ]}
+          />
+          {experience && <p className="mt-2 text-body-sm text-foreground-muted">{experience.description}</p>}
         </ProfileSectionCard>
       ),
     }

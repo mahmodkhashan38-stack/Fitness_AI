@@ -1,11 +1,13 @@
-import { GOAL_OPTIONS, PROFILE_FIELDS, PROFILE_LIMITS, SEX_OPTIONS } from '@/constants/fitness-profile'
+import { EXPERIENCE_LEVEL_OPTIONS, GOAL_OPTIONS, PROFILE_FIELDS, PROFILE_LIMITS, SEX_OPTIONS } from '@/constants/fitness-profile'
 import type {
+  ExperienceLevel,
   FitnessGoal,
   FitnessProfile,
   FitnessProfileErrors,
   FitnessProfileField,
   FitnessProfileFormValues,
   FitnessProfileInput,
+  FitnessProfileUpdate,
   Sex,
 } from '@/types/fitness-profile'
 
@@ -21,6 +23,7 @@ export const EMPTY_PROFILE_FORM: FitnessProfileFormValues = {
   weightKg: '',
   goal: '',
   trainingDaysPerWeek: '',
+  experienceLevel: '',
 }
 
 const MISSING: Record<FitnessProfileField, string> = {
@@ -30,6 +33,8 @@ const MISSING: Record<FitnessProfileField, string> = {
   weightKg: 'Enter your weight in kilograms.',
   goal: 'Choose your main goal.',
   trainingDaysPerWeek: 'Choose how many days a week you train.',
+  // Never "missing" (optional); used if the value isn't one of the levels.
+  experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.',
 }
 
 const OUT_OF_RANGE = {
@@ -82,6 +87,7 @@ function numberError(field: NumericField, text: string, integer: boolean): strin
 
 const isSex = (value: string): value is Sex => SEX_OPTIONS.some((option) => option.value === value)
 const isGoal = (value: string): value is FitnessGoal => GOAL_OPTIONS.some((option) => option.value === value)
+const isExperienceLevel = (value: string): value is ExperienceLevel => EXPERIENCE_LEVEL_OPTIONS.some((option) => option.value === value)
 
 export interface ProfileValidationOptions {
   /**
@@ -103,6 +109,8 @@ export function validateProfileField(
       return isSex(values.sex) ? undefined : MISSING.sex
     case 'goal':
       return isGoal(values.goal) ? undefined : MISSING.goal
+    case 'experienceLevel':
+      return values.experienceLevel === '' || isExperienceLevel(values.experienceLevel) ? undefined : MISSING.experienceLevel
     case 'birthYear':
       if (values.birthYear.trim() === '') return birthYearOptional ? undefined : MISSING.birthYear
       return birthYearError(values.birthYear, year)
@@ -130,7 +138,7 @@ export function validateProfileForm(
 
 const oneDecimal = (value: number) => Math.round(value * 10) / 10
 
-/** Converts validated form values to the API input. Throws if called with invalid values. */
+/** Converts validated form values to the API input (an unset experience level is omitted). Throws if called with invalid values. */
 export function toProfileInput(values: FitnessProfileFormValues): FitnessProfileInput {
   if (Object.keys(validateProfileForm(values)).length > 0 || !isSex(values.sex) || !isGoal(values.goal)) {
     throw new Error('toProfileInput called with invalid values')
@@ -142,6 +150,7 @@ export function toProfileInput(values: FitnessProfileFormValues): FitnessProfile
     weightKg: oneDecimal(parseTypedNumber(values.weightKg)!),
     goal: values.goal,
     trainingDaysPerWeek: parseTypedNumber(values.trainingDaysPerWeek)!,
+    ...(values.experienceLevel ? { experienceLevel: values.experienceLevel } : {}),
   }
 }
 
@@ -154,29 +163,31 @@ export function toProfileFormValues(profile: FitnessProfile): FitnessProfileForm
     weightKg: String(profile.weightKg),
     goal: profile.goal,
     trainingDaysPerWeek: String(profile.trainingDaysPerWeek),
+    experienceLevel: profile.experienceLevel ?? '',
   }
 }
 
 /**
  * Only the fields whose value differs from the stored profile (PATCH body). `values` must have
  * passed validation; a blank birth year (allowed for profiles saved before FIT-14) is not sent,
- * so the stored age is kept.
+ * so the stored age is kept. Unsetting the experience level sends `null` (FIT-15).
  */
-export function changedProfileFields(stored: FitnessProfile, values: FitnessProfileFormValues): Partial<FitnessProfileInput> {
+export function changedProfileFields(stored: FitnessProfile, values: FitnessProfileFormValues): FitnessProfileUpdate {
   if (!isSex(values.sex) || !isGoal(values.goal)) throw new Error('changedProfileFields called with invalid values')
-  const next: Partial<FitnessProfileInput> = {
+  const next: FitnessProfileUpdate = {
     sex: values.sex,
     heightCm: oneDecimal(parseTypedNumber(values.heightCm)!),
     weightKg: oneDecimal(parseTypedNumber(values.weightKg)!),
     goal: values.goal,
     trainingDaysPerWeek: parseTypedNumber(values.trainingDaysPerWeek)!,
+    experienceLevel: values.experienceLevel === '' ? null : values.experienceLevel,
   }
   if (values.birthYear.trim() !== '') next.birthYear = parseTypedNumber(values.birthYear)!
   const changes: Partial<Record<FitnessProfileField, unknown>> = {}
   for (const field of PROFILE_FIELDS) {
     if (next[field] !== undefined && next[field] !== stored[field]) changes[field] = next[field]
   }
-  return changes as Partial<FitnessProfileInput>
+  return changes as FitnessProfileUpdate
 }
 
 const formatNumber = (value: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)
@@ -190,6 +201,7 @@ export function describeProfile(profile: FitnessProfileInput | FitnessProfile): 
     weightKg: `${formatNumber(profile.weightKg)} kg`,
     goal: GOAL_OPTIONS.find((option) => option.value === profile.goal)?.label ?? '',
     trainingDaysPerWeek: profile.trainingDaysPerWeek === 1 ? '1 day' : `${profile.trainingDaysPerWeek} days`,
+    experienceLevel: EXPERIENCE_LEVEL_OPTIONS.find((option) => option.value === profile.experienceLevel)?.label ?? 'Not set',
   }
 }
 

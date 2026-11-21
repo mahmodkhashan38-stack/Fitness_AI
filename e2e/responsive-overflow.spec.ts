@@ -93,6 +93,12 @@ const SCENARIOS: Scenario[] = [
   { name: 'profile: body form open', account: standard, path: '/profile', ready: (page) => openCard(page, 'Body Information', 'Edit body information') },
   { name: 'profile: goals form open', account: standard, path: '/profile', ready: (page) => openCard(page, 'Fitness Goals', 'Edit fitness goals') },
   { name: 'profile: training form open', account: standard, path: '/profile', ready: (page) => openCard(page, 'Training Preferences', 'Edit training preferences') },
+  {
+    name: 'profile: training form open with an experience level',
+    account: longDetails,
+    path: '/profile',
+    ready: (page) => openCard(page, 'Training Preferences', 'Edit training preferences'),
+  },
   { name: 'profile: add-birth-year prompt', account: legacy, path: '/profile', ready: (page) => expect(region(page, 'Body Information').getByText('Add your birth year')).toBeVisible() },
   {
     name: 'profile: add-birth-year form open',
@@ -142,7 +148,7 @@ for (const scenario of SCENARIOS) {
   test(`no horizontal overflow: ${scenario.name}`, async ({ page }, testInfo) => {
     const widths = testInfo.project.metadata.widths as readonly number[]
     const height = page.viewportSize()?.height ?? 800
-    const unexpected = await mockApi(page, scenario.account)
+    const api = await mockApi(page, scenario.account)
 
     // Start at the narrowest width, so the state is set up the way a phone user would see it.
     await page.setViewportSize({ width: widths[0]!, height })
@@ -154,6 +160,6 @@ for (const scenario of SCENARIOS) {
       const { overflow, offenders } = await measureOverflow(page, width)
       expect.soft(overflow, `${width} px: document is ${overflow} px wider than the viewport. Widest content: ${offenders.join('; ')}`).toBeLessThanOrEqual(0)
     }
-    expect(unexpected, 'API calls the test did not expect').toEqual([])
+    expect(api.unexpected, 'API calls the test did not expect').toEqual([])
   })
 }

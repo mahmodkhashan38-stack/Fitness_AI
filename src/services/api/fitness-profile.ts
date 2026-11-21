@@ -4,7 +4,7 @@ import { apiClient } from '@/services/api/client'
 import { isApiError } from '@/services/api/errors'
 import type { ApiClient } from '@/services/api/types'
 import type { AuthFormError } from '@/types/auth'
-import type { FitnessGoal, FitnessProfile, FitnessProfileField, FitnessProfileInput, Sex } from '@/types/fitness-profile'
+import type { ExperienceLevel, FitnessGoal, FitnessProfile, FitnessProfileField, FitnessProfileInput, FitnessProfileUpdate, Sex } from '@/types/fitness-profile'
 
 /**
  * The signed-in user's fitness profile (FIT-12). There is no user id anywhere in these calls:
@@ -14,6 +14,7 @@ const PATH = '/users/me/fitness-profile'
 
 const SEXES: readonly Sex[] = ['male', 'female']
 const GOALS: readonly FitnessGoal[] = ['muscle_gain', 'fat_loss', 'maintenance', 'general_fitness']
+const EXPERIENCE_LEVELS: readonly ExperienceLevel[] = ['beginner', 'intermediate', 'advanced']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -21,7 +22,7 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
 
 export function parseFitnessProfile(value: unknown): FitnessProfile {
   if (!isRecord(value)) throw new TypeError('Unexpected fitness profile payload')
-  const { sex, birthYear, age, heightCm, weightKg, goal, trainingDaysPerWeek, onboardingCompletedAt, updatedAt } = value
+  const { sex, birthYear, age, heightCm, weightKg, goal, trainingDaysPerWeek, experienceLevel, onboardingCompletedAt, updatedAt } = value
   if (
     !SEXES.includes(sex as Sex) ||
     !GOALS.includes(goal as FitnessGoal) ||
@@ -32,6 +33,8 @@ export function parseFitnessProfile(value: unknown): FitnessProfile {
     !isNumber(heightCm) ||
     !isNumber(weightKg) ||
     !isNumber(trainingDaysPerWeek) ||
+    // null: not chosen. Absent: an API from before FIT-15 (only during a deployment), read the same way.
+    !(experienceLevel === null || experienceLevel === undefined || EXPERIENCE_LEVELS.includes(experienceLevel as ExperienceLevel)) ||
     value.onboardingCompleted !== true ||
     typeof onboardingCompletedAt !== 'string' ||
     typeof updatedAt !== 'string'
@@ -46,6 +49,7 @@ export function parseFitnessProfile(value: unknown): FitnessProfile {
     weightKg,
     goal: goal as FitnessGoal,
     trainingDaysPerWeek,
+    experienceLevel: (experienceLevel as ExperienceLevel | null | undefined) ?? null,
     onboardingCompleted: true,
     onboardingCompletedAt,
     updatedAt,
@@ -74,7 +78,7 @@ export function completeOnboarding(input: FitnessProfileInput, client: ApiClient
 }
 
 /** Sends only the changed fields. */
-export function updateFitnessProfile(changes: Partial<FitnessProfileInput>, client: ApiClient = apiClient): Promise<FitnessProfile> {
+export function updateFitnessProfile(changes: FitnessProfileUpdate, client: ApiClient = apiClient): Promise<FitnessProfile> {
   return client.patch(PATH, { body: changes, parse: parseProfileResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
 }
 

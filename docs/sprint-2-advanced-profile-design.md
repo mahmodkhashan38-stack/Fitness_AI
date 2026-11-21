@@ -1,13 +1,13 @@
 # Sprint 2 — Advanced Profile: design requirements
 
-Status: **FIT-13 and FIT-14 implemented** (see their implementation notes below); FIT-15 to FIT-17 not started. Sprint 2 builds on FIT-11 (authentication) and FIT-12
+Status: **FIT-13, FIT-14 and FIT-15 implemented** (see their implementation notes below); FIT-16 and FIT-17 not started. Sprint 2 builds on FIT-11 (authentication) and FIT-12
 (mandatory fitness profile). Every ticket must keep FIT-11 and FIT-12 behaviour, data and tests intact.
 
 | Ticket | Title | Status |
 |---|---|---|
 | FIT-13 | Advanced Profile page (hero, avatar, summary, statistics, section cards) | Implemented (placeholder hero until the licensed image arrives) |
 | FIT-14 | Personal and Body Information Management | Implemented (birth year instead of a stored age) |
-| FIT-15 | Fitness Goals and Training Preferences | Outline, to be detailed |
+| FIT-15 | Fitness Goals and Training Preferences | Implemented (optional experience level) |
 | FIT-16 | Body Weight History and Account Security | Outline, to be detailed |
 | FIT-17 | QA and Deployment | Outline, to be detailed |
 
@@ -53,8 +53,8 @@ Principles for the whole sprint:
 
 - **Name** from the authenticated user (`/api/auth/me`).
 - **Fitness goal** from the fitness profile, shown with its label (e.g. "Fat Loss").
-- **Experience level:** not stored today. Shown **only when available** (it is proposed for FIT-15); until then
-  the line is omitted. No placeholder text such as "Beginner" is invented.
+- **Experience level** (FIT-15): shown **only when the user has chosen one**; otherwise the line is omitted. No
+  placeholder such as "Beginner" is invented.
 
 ### 4. Statistics (three real values)
 
@@ -79,7 +79,7 @@ so the user never loses their place. Only one card is in edit mode at a time.
 | Personal Information | Name, email (read-only), member since | Name, via the existing `PATCH /api/users/me` | FIT-14 |
 | Body Information | Sex, birth year, age (derived), height, weight | FIT-12 fields with birth year (FIT-14) and `PATCH /api/users/me/fitness-profile` | FIT-16 (weight history) |
 | Fitness Goals | Main goal | Existing FIT-12 field and PATCH | FIT-15 |
-| Training Preferences | Training days per week | Existing FIT-12 field and PATCH | FIT-15 (experience level and other preferences) |
+| Training Preferences | Training days per week, experience level | FIT-12 field and FIT-15 optional `experienceLevel`, same PATCH | Further preferences when a feature needs them |
 | Account Settings | Email, theme, log out | No new account operations; links to the existing Settings page for theme | FIT-16 (password, sessions) |
 
 - **FIT-12 functionality is preserved:** the same validation rules and messages, the same API calls, PATCH of
@@ -183,17 +183,37 @@ Details, contract and test results: [fit-14-birth-year-qa-report.md](fit-14-birt
   additive.
 - Name editing (FIT-13, `PATCH /api/users/me`) and the read-only email are unchanged.
 
-## FIT-15 — Fitness Goals and Training Preferences (outline)
+## FIT-15 — Fitness Goals and Training Preferences
 
 Goal: richer goal and training settings that later modules (workout planning, nutrition targets, AI coach)
 can use.
 
-- Edit the main goal and weekly training days (existing fields).
-- **Experience level** as a new optional profile field (proposed: Beginner / Intermediate / Advanced), shown in
-  the FIT-13 identity summary once set.
-- Further training preferences to be specified before implementation (for example session length or available
-  equipment); each new field needs validation, an API contract, and a migration plan for existing profiles
-  (optional, or prompted).
+- Edit the main goal and weekly training days (existing fields; delivered by FIT-13).
+- **Experience level** as a new optional profile field, shown in the FIT-13 identity summary once set.
+- Further training preferences to be specified before implementation; each new field needs validation, an API
+  contract, and a migration plan for existing profiles (optional, or prompted).
+
+### FIT-15 decisions (product owner)
+
+- Levels: **Beginner** (less than 6 months of regular training), **Intermediate** (6 months to 2 years),
+  **Advanced** (more than 2 years of consistent, structured training).
+- **Optional everywhere:** an optional choice in registration and onboarding (Goals step), and editable in the
+  Training Preferences card. "Not set" is a real choice; nothing is assumed or estimated for anyone.
+- **No other preferences now** (session length, location, equipment): added when the feature that uses them is
+  specified.
+
+### FIT-15 implementation notes
+
+Details, contract and test results: [fit-15-experience-level-qa-report.md](fit-15-experience-level-qa-report.md).
+
+- `fitnessprofiles.experienceLevel`: optional enum, absent when not set. No migration: existing profiles simply
+  have none.
+- API: responses include `experienceLevel` (`"beginner" | "intermediate" | "advanced" | null`); registration and
+  onboarding accept it optionally; `PATCH` sets it, or clears it with `null` (the field is removed).
+- UI: the Goals step of registration and onboarding and the Training Preferences card show four choices
+  (the three levels and "Not set", preselected when none is stored); the header shows a badge once set.
+- **Deployment:** two stages again, backend first (the FIT-14 API rejects the new field as unknown).
+
 
 ## FIT-16 — Body Weight History and Account Security (outline)
 

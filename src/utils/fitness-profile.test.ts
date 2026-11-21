@@ -14,7 +14,7 @@ import {
   validateProfileForm,
 } from '@/utils/fitness-profile'
 
-const valid: FitnessProfileFormValues = { sex: 'male', birthYear: String(birthYearFor(35)), heightCm: '180', weightKg: '82.5', goal: 'fat_loss', trainingDaysPerWeek: '3' }
+const valid: FitnessProfileFormValues = { sex: 'male', birthYear: String(birthYearFor(35)), heightCm: '180', weightKg: '82.5', goal: 'fat_loss', trainingDaysPerWeek: '3', experienceLevel: '' }
 
 describe('parseTypedNumber', () => {
   it.each([
@@ -141,3 +141,34 @@ describe('conversion', () => {
     expect(describeProfile(LEGACY_PROFILE).birthYear).toBe('Not added')
   })
 })
+
+describe('experience level (FIT-15)', () => {
+  it('is optional: empty is valid, unknown values are not', () => {
+    expect(validateProfileForm({ ...valid, experienceLevel: '' })).toEqual({})
+    expect(validateProfileForm({ ...valid, experienceLevel: 'advanced' })).toEqual({})
+    expect(validateProfileForm({ ...valid, experienceLevel: 'expert' as never })).toEqual({
+      experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.',
+    })
+  })
+
+  it('is sent at registration only when chosen', () => {
+    expect(toProfileInput(valid)).not.toHaveProperty('experienceLevel')
+    expect(toProfileInput({ ...valid, experienceLevel: 'beginner' })).toMatchObject({ experienceLevel: 'beginner' })
+  })
+
+  it('round-trips through the edit form, and clearing sends null', () => {
+    const stored = { ...TEST_PROFILE, experienceLevel: 'intermediate' as const }
+    expect(toProfileFormValues(TEST_PROFILE).experienceLevel).toBe('')
+    expect(toProfileFormValues(stored).experienceLevel).toBe('intermediate')
+    expect(changedProfileFields(stored, toProfileFormValues(stored))).toEqual({})
+    expect(changedProfileFields(stored, { ...toProfileFormValues(stored), experienceLevel: '' })).toEqual({ experienceLevel: null })
+    expect(changedProfileFields(TEST_PROFILE, { ...toProfileFormValues(TEST_PROFILE), experienceLevel: 'advanced' })).toEqual({ experienceLevel: 'advanced' })
+    expect(changedProfileFields(TEST_PROFILE, toProfileFormValues(TEST_PROFILE))).toEqual({})
+  })
+
+  it('is described as its label, or "Not set"', () => {
+    expect(describeProfile(TEST_PROFILE).experienceLevel).toBe('Not set')
+    expect(describeProfile({ ...TEST_PROFILE, experienceLevel: 'advanced' }).experienceLevel).toBe('Advanced')
+  })
+})
+

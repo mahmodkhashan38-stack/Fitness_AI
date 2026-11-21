@@ -58,11 +58,21 @@ describe('fitness profile API', () => {
     { ...TEST_PROFILE, age: '29' },
     { ...TEST_PROFILE, age: undefined },
     { ...TEST_PROFILE, birthYear: '1997' },
+    { ...TEST_PROFILE, experienceLevel: 'expert' },
+    { ...TEST_PROFILE, experienceLevel: 3 },
     { ...TEST_PROFILE, onboardingCompleted: false },
     { ...TEST_PROFILE, updatedAt: undefined },
     null,
   ])('rejects a malformed profile payload %#', (payload) => {
     expect(() => parseFitnessProfile(payload)).toThrow()
+  })
+
+  it('reads the experience level (FIT-15): a level, null, or absent from a pre-FIT-15 API', () => {
+    expect(parseFitnessProfile({ ...TEST_PROFILE, experienceLevel: 'advanced' }).experienceLevel).toBe('advanced')
+    expect(parseFitnessProfile(TEST_PROFILE).experienceLevel).toBeNull()
+    const withoutLevel: Record<string, unknown> = { ...TEST_PROFILE }
+    delete withoutLevel.experienceLevel
+    expect(parseFitnessProfile(withoutLevel).experienceLevel).toBeNull()
   })
 
   it('accepts a profile saved before FIT-14: no birth year yet, the age as entered', () => {

@@ -33,8 +33,8 @@ const REGISTRATION_STEPS: readonly Step[] = [
   {
     title: 'Goals',
     heading: 'Your goals',
-    description: 'What you want to achieve and how often you train.',
-    fields: ['goal', 'trainingDaysPerWeek'],
+    description: 'What you want to achieve, how often you train and, if you like, your experience.',
+    fields: ['goal', 'trainingDaysPerWeek', 'experienceLevel'],
   },
   { title: 'Review', heading: 'Check your details', description: 'Your account is created when you confirm.', fields: [] },
 ]
@@ -229,6 +229,7 @@ function RegisterForm() {
               <ReviewSection title="Goals" onEdit={() => goTo(2)} disabled={form.submitting}>
                 <ReviewRow label={PROFILE_FIELD_LABELS.goal} value={summary.goal} />
                 <ReviewRow label={PROFILE_FIELD_LABELS.trainingDaysPerWeek} value={summary.trainingDaysPerWeek} />
+                <ReviewRow label={PROFILE_FIELD_LABELS.experienceLevel} value={summary.experienceLevel} />
               </ReviewSection>
             </>
           )}

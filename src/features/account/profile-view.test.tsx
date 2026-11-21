@@ -67,13 +67,16 @@ describe('Profile page: header', () => {
     expect(within(list).getAllByRole('definition').map((value) => value.textContent)).toEqual(['61.5 kg', '168 cm', '4 days / week'])
   })
 
-  it('invents nothing: no experience level, workouts, streaks, achievements or records', async () => {
+  it('invents nothing: no workouts, streaks, achievements or records, and no experience level until one is chosen', async () => {
     fetchMock.mockResolvedValueOnce(profileResponse())
     await renderProfile()
     const text = document.body.textContent ?? ''
-    for (const word of [/beginner/i, /intermediate/i, /advanced/i, /experience/i, /workouts? completed/i, /streak/i, /achievement/i, /personal record/i, /\bPR\b/]) {
+    for (const word of [/beginner/i, /intermediate/i, /advanced/i, /workouts? completed/i, /streak/i, /achievement/i, /personal record/i, /\bPR\b/]) {
       expect(text).not.toMatch(word)
     }
+    // The header shows no level; the Training Preferences card says it isn't set.
+    expect(screen.queryByText('Experience level:')).toBeNull()
+    expect(within(card('Training Preferences')).getAllByRole('definition').map((value) => value.textContent)).toEqual(['4 days per week', 'Not set'])
   })
 
   it('uses the theme placeholder banner until the licensed image exists, and an object-fit cover image once given', async () => {
@@ -399,5 +402,70 @@ describe('Profile page: personal information and account settings', () => {
     await renderProfile(createAuthValue({ logout: vi.fn(async () => Promise.reject(new Error('offline'))) }))
     await click(within(card('Account Settings')).getByRole('button', { name: 'Log out' }))
     expect(within(card('Account Settings')).getByRole('alert').textContent).toMatch(/Couldn’t log out/)
+  })
+})
+
+describe('Profile page: experience level (FIT-15)', () => {
+  it('shows a chosen level in the header and the Training Preferences card, with its meaning', async () => {
+    fetchMock.mockResolvedValueOnce(profileResponse({ ...TEST_PROFILE, experienceLevel: 'intermediate' }))
+    await renderProfile()
+    expect(screen.getByText('Experience level:').nextElementSibling?.textContent).toBe('Intermediate')
+    const training = within(card('Training Preferences'))
+    expect(training.getAllByRole('definition').map((value) => value.textContent)).toEqual(['4 days per week', 'Intermediate'])
+    expect(training.getByText('6 months to 2 years of regular training.')).toBeTruthy()
+  })
+
+  it('edits it in the Training Preferences card, sending only the level, and updates the header', async () => {
+    fetchMock.mockResolvedValueOnce(profileResponse())
+    await renderProfile()
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Edit training preferences' }))
+    const group = screen.getByRole('group', { name: 'Experience level (optional)' })
+    expect((within(group).getByRole('radio', { name: 'Not set' }) as HTMLInputElement).checked).toBe(true)
+    expect(within(group).getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).required)).toBe(true)
+
+    await click(within(group).getByRole('radio', { name: 'Advanced' }))
+    fetchMock.mockResolvedValueOnce(profileResponse({ ...TEST_PROFILE, experienceLevel: 'advanced' }))
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Save' }))
+    expect(JSON.parse((patchCalls()[0]![1] as RequestInit).body as string)).toEqual({ experienceLevel: 'advanced' })
+    expect(screen.getByText('Experience level:').nextElementSibling?.textContent).toBe('Advanced')
+    expect(within(card('Training Preferences')).getByRole('status').textContent).toBe('Saved.')
+  })
+
+  it('can be cleared again: "Not set" sends null', async () => {
+    fetchMock.mockResolvedValueOnce(profileResponse({ ...TEST_PROFILE, experienceLevel: 'beginner' }))
+    await renderProfile()
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Edit training preferences' }))
+    await click(screen.getByRole('radio', { name: 'Not set' }))
+    fetchMock.mockResolvedValueOnce(profileResponse({ ...TEST_PROFILE, experienceLevel: null }))
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Save' }))
+    expect(JSON.parse((patchCalls()[0]![1] as RequestInit).body as string)).toEqual({ experienceLevel: null })
+    expect(screen.queryByText('Experience level:')).toBeNull()
+  })
+
+  it('saving an unchanged card sends no request, and other cards never send the level', async () => {
+    fetchMock.mockResolvedValueOnce(profileResponse({ ...TEST_PROFILE, experienceLevel: 'beginner' }))
+    await renderProfile()
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Edit training preferences' }))
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Save' }))
+    expect(patchCalls()).toHaveLength(0)
+
+    await click(within(card('Fitness Goals')).getByRole('button', { name: 'Edit fitness goals' }))
+    await click(screen.getByRole('radio', { name: 'Fat Loss' }))
+    fetchMock.mockResolvedValueOnce(profileResponse({ ...TEST_PROFILE, experienceLevel: 'beginner', goal: 'fat_loss' }))
+    await click(within(card('Fitness Goals')).getByRole('button', { name: 'Save' }))
+    expect(JSON.parse((patchCalls()[0]![1] as RequestInit).body as string)).toEqual({ goal: 'fat_loss' })
+  })
+
+  it('shows a server validation error on the level and keeps the form open', async () => {
+    fetchMock.mockResolvedValueOnce(profileResponse())
+    await renderProfile()
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Edit training preferences' }))
+    await click(screen.getByRole('radio', { name: 'Beginner' }))
+    fetchMock.mockResolvedValueOnce(
+      json({ error: { code: 'VALIDATION_FAILED', message: 'Check the highlighted fields and try again.', fields: { experienceLevel: 'Choose Beginner, Intermediate or Advanced, or leave it empty.' } } }, 400),
+    )
+    await click(within(card('Training Preferences')).getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('Choose Beginner, Intermediate or Advanced, or leave it empty.')).toBeTruthy()
+    expect(within(card('Training Preferences')).getByRole('button', { name: 'Save' })).toBeTruthy()
   })
 })
