@@ -22,7 +22,8 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
-    "mongoose": "^9.12.2"
+    "mongoose": "^9.12.2",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

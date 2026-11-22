@@ -17,7 +17,9 @@ import { requestId } from './middleware/request-id.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createFitnessProfileRouter } from './routes/fitness-profile.js'
 import { createHealthRouter } from './routes/health.js'
+import { createProfileImagesRouter, PROFILE_IMAGE_UPLOAD_ROUTE } from './routes/profile-images.js'
 import { createWeightEntriesRouter } from './routes/weight-entries.js'
+import type { ImageStore } from './images/storage.js'
 import type { Logger } from './utils/logger.js'
 
 /** Maximum JSON request body. Raise per route only when a real endpoint needs it. */
@@ -31,6 +33,8 @@ export interface AppDependencies {
   rateLimit?: RateLimitOptions
   /** Registration and login limits (default DEFAULT_AUTH_RATE_LIMITS). */
   authRateLimits?: AuthRateLimits
+  /** Profile image storage (Cloudinary in production). Without it the image routes answer 503. */
+  imageStore?: ImageStore
 }
 
 /**
@@ -43,6 +47,7 @@ export function createApp({
   logger,
   rateLimit = DEFAULT_RATE_LIMIT,
   authRateLimits = DEFAULT_AUTH_RATE_LIMITS,
+  imageStore,
 }: AppDependencies): Express {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
@@ -78,7 +83,7 @@ export function createApp({
   app.use(proxyGate(config.proxySecret))
   // Before body parsing, so rejected clients cost as little as possible. Preflights are answered above.
   app.use(createRateLimiter(rateLimit))
-  app.use(csrfProtection(config.corsOrigins))
+  app.use(csrfProtection(config.corsOrigins, [PROFILE_IMAGE_UPLOAD_ROUTE]))
   app.use(express.json({ limit: JSON_BODY_LIMIT, strict: true }))
   // API responses may contain personal data: never store them in any cache.
   app.use((_req, res, next) => {
@@ -89,10 +94,20 @@ export function createApp({
   app.use('/api', createHealthRouter(getDatabaseStatus))
   app.use(
     '/api',
-    createAuthRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus, rateLimits: authRateLimits }),
+    createAuthRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus, rateLimits: authRateLimits, imageStore, logger }),
   )
   app.use('/api', createFitnessProfileRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
   app.use('/api', createWeightEntriesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
+  app.use(
+    '/api',
+    createProfileImagesRouter({
+      secureCookies: config.secureCookies ?? false,
+      getDatabaseStatus,
+      store: imageStore,
+      logger,
+      uploadLimit: authRateLimits.imageUpload ?? DEFAULT_AUTH_RATE_LIMITS.imageUpload!,
+    }),
+  )
 
   app.use(notFound)
   app.use(errorHandler(logger))

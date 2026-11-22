@@ -26,6 +26,23 @@ export interface AppConfig {
   proxySecret: string | undefined
   /** Whether cookies get the Secure flag and the __Host- prefix (production: always). */
   secureCookies: boolean
+  /**
+   * Cloudinary product environment for profile photos (assets of type `authenticated`, served only
+   * through the API). Required in production; optional in development and tests (photo routes then
+   * answer 503). Never log the API secret.
+   */
+  imageStorage: ImageStorageConfig | undefined
+}
+
+export interface ImageStorageConfig {
+  cloudName: string
+  apiKey: string
+  /** Signs every request; stays on the server. Never log this value. */
+  apiSecret: string
+  /** Upload and Admin API, https://api.cloudinary.com (an override is allowed only outside production). */
+  apiOrigin: string
+  /** Delivery CDN, https://res.cloudinary.com (an override is allowed only outside production). */
+  deliveryOrigin: string
 }
 
 /** Thrown when the environment is invalid. Lists every problem; never includes secret values. */
@@ -147,6 +164,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     problems.push(`PROXY_SECRET must be at least ${MIN_PROXY_SECRET_LENGTH} characters without whitespace (e.g. \`openssl rand -base64 48\`).`)
   }
 
+  const imageStorage = readImageStorage(env, isProduction, problems)
+
   if (problems.length > 0) throw new ConfigError(problems)
 
   return {
@@ -158,5 +177,61 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trustProxyHops,
     proxySecret,
     secureCookies: isProduction,
+    imageStorage,
   }
+}
+
+const IMAGE_STORAGE_KEYS = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'] as const
+const ORIGIN_OVERRIDES = ['CLOUDINARY_API_ORIGIN', 'CLOUDINARY_DELIVERY_ORIGIN'] as const
+const CLOUD_NAME = /^[a-z0-9][a-z0-9_-]{0,99}$/i
+const API_KEY = /^\d{6,32}$/
+
+/**
+ * CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET: all or none (all in
+ * production). CLOUDINARY_API_ORIGIN and CLOUDINARY_DELIVERY_ORIGIN point at a local stand-in for
+ * testing; they are refused in production so photos can only go to Cloudinary.
+ */
+function readImageStorage(env: NodeJS.ProcessEnv, isProduction: boolean, problems: string[]): ImageStorageConfig | undefined {
+  const [cloudName, apiKey, apiSecret] = IMAGE_STORAGE_KEYS.map((key) => read(env, key))
+  const [apiOverride, deliveryOverride] = ORIGIN_OVERRIDES.map((key) => read(env, key))
+  if (isProduction && (apiOverride !== undefined || deliveryOverride !== undefined)) {
+    problems.push(`${ORIGIN_OVERRIDES.join(' and ')} must not be set in production (photos go to Cloudinary).`)
+    return undefined
+  }
+  if ([cloudName, apiKey, apiSecret].every((value) => value === undefined)) {
+    if (isProduction) problems.push(`Profile photo storage is required in production: set ${IMAGE_STORAGE_KEYS.join(', ')}.`)
+    return undefined
+  }
+  const missing = IMAGE_STORAGE_KEYS.filter((_key, index) => [cloudName, apiKey, apiSecret][index] === undefined)
+  if (missing.length > 0) {
+    problems.push(`Profile photo storage is incomplete: also set ${missing.join(', ')}.`)
+    return undefined
+  }
+  if (!CLOUD_NAME.test(cloudName!)) {
+    problems.push('CLOUDINARY_CLOUD_NAME must be the cloud name shown in the Cloudinary console (letters, digits, - and _).')
+    return undefined
+  }
+  if (!API_KEY.test(apiKey!)) {
+    problems.push('CLOUDINARY_API_KEY must be the numeric API key from the Cloudinary console.')
+    return undefined
+  }
+  const apiOrigin = readOrigin(apiOverride, 'CLOUDINARY_API_ORIGIN', 'https://api.cloudinary.com', problems)
+  const deliveryOrigin = readOrigin(deliveryOverride, 'CLOUDINARY_DELIVERY_ORIGIN', 'https://res.cloudinary.com', problems)
+  if (!apiOrigin || !deliveryOrigin) return undefined
+  return { cloudName: cloudName!, apiKey: apiKey!, apiSecret: apiSecret!, apiOrigin, deliveryOrigin }
+}
+
+function readOrigin(value: string | undefined, name: string, fallback: string, problems: string[]): string | undefined {
+  if (value === undefined) return fallback
+  let url: URL | undefined
+  try {
+    url = new URL(value)
+  } catch {
+    url = undefined
+  }
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin !== value.replace(/\/$/, '')) {
+    problems.push(`${name} must be an origin such as http://localhost:4570.`)
+    return undefined
+  }
+  return url.origin
 }

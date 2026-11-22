@@ -3,6 +3,8 @@ import { ConfigError, loadConfig } from '../src/config/env.js'
 
 const URI = 'mongodb+srv://fitness_user:s3cretPassw0rd@cluster0.abcde.mongodb.net/fitness_ai?retryWrites=true'
 const base = { MONGODB_URI: URI }
+/** Fake Cloudinary settings (values never leave the test). */
+const CLOUDINARY = { CLOUDINARY_CLOUD_NAME: 'fitness-ai', CLOUDINARY_API_KEY: '123456789012345', CLOUDINARY_API_SECRET: 'test-api-secret-value' }
 
 function problemsFor(env: NodeJS.ProcessEnv): readonly string[] {
   try {
@@ -25,13 +27,14 @@ describe('loadConfig', () => {
       trustProxyHops: 0,
       proxySecret: undefined,
       secureCookies: false,
+      imageStorage: undefined,
     })
   })
 
   it('reads a full production configuration', () => {
     const config = loadConfig({
       ...base,
-      NODE_ENV: 'production',
+      NODE_ENV: 'production', ...CLOUDINARY,
       PORT: '8080',
       CORS_ORIGIN: 'https://fitness.example.com, https://www.fitness.example.com/',
       TRUST_PROXY_HOPS: '1',
@@ -75,7 +78,7 @@ describe('loadConfig', () => {
     expect(problemsFor({ ...base, NODE_ENV: 'staging' })).toEqual([expect.stringContaining('NODE_ENV')])
   })
 
-  const prod = { ...base, NODE_ENV: 'production', TRUST_PROXY_HOPS: '1', PROXY_SECRET: 'test-proxy-secret-0123456789abcdefghijkl' }
+  const prod = { ...base, NODE_ENV: 'production', ...CLOUDINARY, TRUST_PROXY_HOPS: '1', PROXY_SECRET: 'test-proxy-secret-0123456789abcdefghijkl' }
 
   it('requires CORS_ORIGIN in production', () => {
     expect(problemsFor({ ...prod })).toEqual([expect.stringContaining('CORS_ORIGIN is required')])
@@ -171,10 +174,56 @@ describe('loadConfig', () => {
     })
   })
 
+  describe('profile image storage (Cloudinary)', () => {
+    it('is required in production', () => {
+      const without = { ...productionEnv(), CLOUDINARY_CLOUD_NAME: undefined, CLOUDINARY_API_KEY: undefined, CLOUDINARY_API_SECRET: undefined }
+      expect(problemsFor(without)).toEqual([
+        'Profile photo storage is required in production: set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.',
+      ])
+    })
+
+    it('uses the Cloudinary origins and keeps the secret out of every message', () => {
+      expect(loadConfig(productionEnv()).imageStorage).toEqual({
+        cloudName: 'fitness-ai',
+        apiKey: '123456789012345',
+        apiSecret: 'test-api-secret-value',
+        apiOrigin: 'https://api.cloudinary.com',
+        deliveryOrigin: 'https://res.cloudinary.com',
+      })
+      const problems = [
+        ...problemsFor({ ...productionEnv(), CLOUDINARY_CLOUD_NAME: 'bad name!' }),
+        ...problemsFor({ ...productionEnv(), CLOUDINARY_API_KEY: 'key-with-letters' }),
+      ]
+      expect(problems).toEqual([
+        'CLOUDINARY_CLOUD_NAME must be the cloud name shown in the Cloudinary console (letters, digits, - and _).',
+        'CLOUDINARY_API_KEY must be the numeric API key from the Cloudinary console.',
+      ])
+      expect(problems.join()).not.toMatch(/test-api-secret/)
+    })
+
+    it('is optional in development, but all or nothing', () => {
+      expect(loadConfig(base).imageStorage).toBeUndefined()
+      expect(problemsFor({ ...base, CLOUDINARY_CLOUD_NAME: 'fitness-ai' })).toEqual([
+        'Profile photo storage is incomplete: also set CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.',
+      ])
+    })
+
+    it('accepts local stand-in origins only outside production', () => {
+      const local = loadConfig({ ...base, ...CLOUDINARY, CLOUDINARY_API_ORIGIN: 'http://localhost:4570', CLOUDINARY_DELIVERY_ORIGIN: 'http://localhost:4570/' }).imageStorage
+      expect(local).toMatchObject({ apiOrigin: 'http://localhost:4570', deliveryOrigin: 'http://localhost:4570' })
+      expect(problemsFor({ ...base, ...CLOUDINARY, CLOUDINARY_API_ORIGIN: 'http://localhost:4570/v1_1' })).toEqual([
+        'CLOUDINARY_API_ORIGIN must be an origin such as http://localhost:4570.',
+      ])
+      expect(problemsFor({ ...productionEnv(), CLOUDINARY_DELIVERY_ORIGIN: 'https://evil.example' })).toEqual([
+        'CLOUDINARY_API_ORIGIN and CLOUDINARY_DELIVERY_ORIGIN must not be set in production (photos go to Cloudinary).',
+      ])
+    })
+  })
+
   it('reports every problem at once and keeps secrets out of the message', () => {
     const error = (() => {
       try {
-        loadConfig({ NODE_ENV: 'production', PORT: 'x', MONGODB_URI: 'http://u:hunter2@x', TRUST_PROXY_HOPS: '1', PROXY_SECRET: 'test-proxy-secret-0123456789abcdefghijkl' })
+        loadConfig({ NODE_ENV: 'production', ...CLOUDINARY, PORT: 'x', MONGODB_URI: 'http://u:hunter2@x', TRUST_PROXY_HOPS: '1', PROXY_SECRET: 'test-proxy-secret-0123456789abcdefghijkl' })
       } catch (caught) {
         return caught as ConfigError
       }
@@ -184,3 +233,14 @@ describe('loadConfig', () => {
     expect(error?.message).not.toContain('hunter2')
   })
 })
+
+function productionEnv(): NodeJS.ProcessEnv {
+  return {
+    ...base,
+    ...CLOUDINARY,
+    NODE_ENV: 'production',
+    CORS_ORIGIN: 'https://fitness.example.com',
+    TRUST_PROXY_HOPS: '1',
+    PROXY_SECRET: 'test-proxy-secret-0123456789abcdefghijkl',
+  }
+}

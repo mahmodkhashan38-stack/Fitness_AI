@@ -1,23 +1,29 @@
 import { Router } from 'express'
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from '../auth/cookies.js'
 import { describeDevice } from '../auth/device.js'
-import { parseLogin, parsePasswordChange, parseRegistration, parseProfileUpdate } from '../auth/validation.js'
+import { parseAccountDeletion, parseLogin, parsePasswordChange, parseRegistration, parseProfileUpdate } from '../auth/validation.js'
 import type { DatabaseStatus } from '../database/connection.js'
 import { authenticated, requireAuth, requireDatabase } from '../middleware/auth.js'
 import { createAuthRateLimiters, type AuthRateLimits } from '../middleware/rate-limit.js'
+import type { ImageStore } from '../images/storage.js'
+import { deleteAccount } from '../services/account-deletion-service.js'
+import type { Logger } from '../utils/logger.js'
 import { changePassword, endAllSessions, endOtherSession, endSession, listSessions, login, register, updateProfile } from '../services/auth-service.js'
 
 export interface AuthRouterOptions {
   secureCookies: boolean
   getDatabaseStatus: () => DatabaseStatus
   rateLimits: AuthRateLimits
+  /** For deleting the profile images of a deleted account. */
+  imageStore: ImageStore | undefined
+  logger: Logger
 }
 
 /**
  * /api/auth/* and /api/users/me. Express 5 forwards rejected promises from async handlers
  * to the error handler, so HttpErrors thrown below become JSON error responses.
  */
-export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits }: AuthRouterOptions): Router {
+export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits, imageStore, logger }: AuthRouterOptions): Router {
   const router = Router()
   const limiters = createAuthRateLimiters(rateLimits)
   const auth = requireAuth(secureCookies)
@@ -80,6 +86,14 @@ export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits 
   router.patch('/users/me', auth, async (req, res) => {
     const input = parseProfileUpdate(req.body)
     res.json({ user: await updateProfile(authenticated(res), input) })
+  })
+
+  // Deletes the account and all its data (password required); signs out every device.
+  router.delete('/users/me', auth, limiters.accountDeletion, async (req, res) => {
+    const input = parseAccountDeletion(req.body)
+    await deleteAccount(authenticated(res), input, { store: imageStore, logger })
+    clearSessionCookie(res, secureCookies)
+    res.status(204).end()
   })
 
   return router

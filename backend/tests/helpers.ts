@@ -3,6 +3,7 @@ import type { Server } from 'node:http'
 import type { Express } from 'express'
 import { createApp } from '../src/app.js'
 import type { DatabaseStatus } from '../src/database/connection.js'
+import type { ImageStore } from '../src/images/storage.js'
 import type { AuthRateLimits, RateLimitOptions } from '../src/middleware/rate-limit.js'
 import { createLogger, type Logger } from '../src/utils/logger.js'
 
@@ -41,6 +42,7 @@ export function startTestApp(
     proxySecret?: string
     secureCookies?: boolean
     getDatabaseStatus?: () => DatabaseStatus
+    imageStore?: ImageStore
   } = {},
 ) {
   const app = createApp({
@@ -54,6 +56,7 @@ export function startTestApp(
     logger: options.logger ?? silentLogger,
     rateLimit: options.rateLimit,
     authRateLimits: options.authRateLimits,
+    imageStore: options.imageStore,
   })
   return listen(app)
 }

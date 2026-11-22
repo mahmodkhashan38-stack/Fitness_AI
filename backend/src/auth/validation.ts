@@ -162,3 +162,14 @@ export function parseProfileUpdate(body: unknown): ProfileUpdateInput {
   if (Object.keys(fields).length > 0) throw invalid(fields)
   return { name }
 }
+
+export interface AccountDeletionInput {
+  password: string
+}
+
+/** DELETE /api/users/me: the current password confirms the deletion. */
+export function parseAccountDeletion(body: unknown): AccountDeletionInput {
+  const data = readObject(body, ['password'])
+  if (typeof data.password !== 'string' || data.password === '') throw invalid({ password: 'Enter your password.' })
+  return { password: normalisePassword(data.password) }
+}

@@ -34,6 +34,10 @@ export interface AuthRateLimits {
   loginPerEmail: RateLimitOptions
   /** Failed password changes per signed-in user (FIT-16): limits guessing the current password with a stolen session. */
   passwordChange?: RateLimitOptions
+  /** Failed account deletions (wrong password) per signed-in user. */
+  accountDeletion?: RateLimitOptions
+  /** Profile image uploads per signed-in user (every attempt counts: each one is processed). */
+  imageUpload?: RateLimitOptions
 }
 
 export const DEFAULT_AUTH_RATE_LIMITS: AuthRateLimits = {
@@ -41,6 +45,8 @@ export const DEFAULT_AUTH_RATE_LIMITS: AuthRateLimits = {
   loginPerIp: { windowMs: 15 * 60_000, limit: 10 },
   loginPerEmail: { windowMs: 15 * 60_000, limit: 5 },
   passwordChange: { windowMs: 15 * 60_000, limit: 5 },
+  accountDeletion: { windowMs: 15 * 60_000, limit: 5 },
+  imageUpload: { windowMs: 15 * 60_000, limit: 20 },
 }
 
 /** The signed-in user (requireAuth must run first). */
@@ -100,5 +106,10 @@ export function createAuthRateLimiters(limits: AuthRateLimits) {
       skipSuccessfulRequests: true,
       keyGenerator: userKey,
     }),
+    accountDeletion: createRateLimiter(limits.accountDeletion ?? DEFAULT_AUTH_RATE_LIMITS.accountDeletion!, {
+      skipSuccessfulRequests: true,
+      keyGenerator: userKey,
+    }),
+    imageUpload: createRateLimiter(limits.imageUpload ?? DEFAULT_AUTH_RATE_LIMITS.imageUpload!, { keyGenerator: userKey }),
   }
 }

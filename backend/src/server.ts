@@ -6,6 +6,7 @@ import { FitnessProfileModel } from './models/fitness-profile.js'
 import { WeightEntryModel } from './models/weight-entry.js'
 import { SessionModel } from './models/session.js'
 import { UserModel } from './models/user.js'
+import { createCloudinaryImageStore } from './images/storage.js'
 import { createLogger } from './utils/logger.js'
 import { createGracefulShutdown } from './utils/shutdown.js'
 
@@ -67,7 +68,10 @@ async function main(): Promise<void> {
     return
   }
 
-  const app = createApp({ config, getDatabaseStatus, logger })
+  // Profile images: Cloudinary, type authenticated (required in production; see config/env.ts).
+  const imageStore = config.imageStorage ? createCloudinaryImageStore(config.imageStorage) : undefined
+  if (!imageStore) logger.warn('Profile image storage is not configured: photo uploads answer 503 (development only).')
+  const app = createApp({ config, getDatabaseStatus, logger, imageStore })
   const server = app.listen(config.port)
 
   server.on('listening', () =>

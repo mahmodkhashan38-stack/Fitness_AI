@@ -13,8 +13,17 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
  *    scripts can't either without a CORS preflight, which only allowed origins pass.
  *
  * CORS is not relied on for this: it only controls which origins may *read* responses.
+ *
+ * Exception to 2: `binaryBodies` routes (profile image uploads, PUT only) take a raw image body
+ * and check its type themselves. Rule 1 still applies; HTML forms can't send PUT, and a
+ * cross-origin script can't send a PUT without a CORS preflight, which only allowed origins pass.
  */
-export function csrfProtection(allowedOrigins: readonly string[]): RequestHandler {
+export interface BinaryBodyRoute {
+  method: 'PUT'
+  path: RegExp
+}
+
+export function csrfProtection(allowedOrigins: readonly string[], binaryBodies: readonly BinaryBodyRoute[] = []): RequestHandler {
   const allowed = new Set(allowedOrigins)
 
   return (req, res, next) => {
@@ -28,6 +37,8 @@ export function csrfProtection(allowedOrigins: readonly string[]): RequestHandle
     }
 
     const hasBody = Number(req.get('content-length') ?? 0) > 0 || req.get('transfer-encoding') !== undefined
+    const binary = binaryBodies.find((route) => route.method === req.method && route.path.test(req.path))
+    if (binary) return next()
     if (hasBody && !req.is('application/json')) {
       return sendError(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Request body must be JSON.')
     }

@@ -8,15 +8,36 @@ export interface User {
   /** Argon2id encoded hash. Excluded from queries unless explicitly selected. */
   passwordHash: string
   name: string
+  /** Profile photo (small, square). Absent until one is uploaded. */
+  avatar?: ProfileImageRef
+  /** Profile cover (wide banner). Absent until one is uploaded. */
+  cover?: ProfileImageRef
   createdAt: Date
   updatedAt: Date
 }
+
+/** Where a profile image is stored. The file itself is in object storage, never in MongoDB. */
+export interface ProfileImageRef {
+  /** Object key, e.g. users/<user id>/avatar-<random>.webp. A new upload always gets a new key. */
+  key: string
+  updatedAt: Date
+}
+
+const imageRefSchema = new Schema<ProfileImageRef>(
+  {
+    key: { type: String, required: true, maxlength: 200 },
+    updatedAt: { type: Date, required: true },
+  },
+  { _id: false, strict: 'throw' },
+)
 
 const userSchema = new Schema<User>(
   {
     email: { type: String, required: true, trim: true, lowercase: true, maxlength: EMAIL_MAX_LENGTH },
     passwordHash: { type: String, required: true, select: false },
     name: { type: String, required: true, trim: true, maxlength: NAME_MAX_LENGTH },
+    avatar: { type: imageRefSchema, required: false },
+    cover: { type: imageRefSchema, required: false },
   },
   { timestamps: true, strict: 'throw' },
 )
@@ -36,14 +57,31 @@ export interface PublicUser {
   createdAt: string
   /** False for accounts created before FIT-12 that have no fitness profile yet (the app then asks for it). */
   onboardingCompleted: boolean
+  /** Same-origin URL of the profile photo, or null for the default silhouette. Changes with every upload. */
+  avatarUrl: string | null
+  /** Same-origin URL of the profile cover, or null for the default cover. Changes with every upload. */
+  coverUrl: string | null
 }
 
-export function toPublicUser(user: Pick<User, '_id' | 'email' | 'name' | 'createdAt'>, onboardingCompleted: boolean): PublicUser {
+/** The random part of an image key: the URL's version, so a replaced image is never served from a cache. */
+export function imageVersion(key: string): string {
+  return /-([0-9a-f]+)\.webp$/.exec(key)?.[1] ?? ''
+}
+
+const imageUrl = (kind: 'avatar' | 'cover', ref: ProfileImageRef | undefined) =>
+  ref ? `/api/users/me/images/${kind}?v=${imageVersion(ref.key)}` : null
+
+export function toPublicUser(
+  user: Pick<User, '_id' | 'email' | 'name' | 'createdAt' | 'avatar' | 'cover'>,
+  onboardingCompleted: boolean,
+): PublicUser {
   return {
     id: user._id.toString(),
     email: user.email,
     name: user.name,
     createdAt: user.createdAt.toISOString(),
     onboardingCompleted,
+    avatarUrl: imageUrl('avatar', user.avatar),
+    coverUrl: imageUrl('cover', user.cover),
   }
 }

@@ -47,6 +47,8 @@ describe('registration', () => {
         name: 'Alex',
         createdAt: expect.any(String),
         onboardingCompleted: true,
+        avatarUrl: null,
+        coverUrl: null,
       },
     })
     expect(JSON.stringify(response.body)).not.toMatch(/password|hash|_id|__v/i)
