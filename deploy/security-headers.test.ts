@@ -67,6 +67,10 @@ describe('buildContentSecurityPolicy', () => {
     expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|\*/)
   })
 
+  it('allows images only from the site (incl. profile images via /api), data: and local previews (blob:)', () => {
+    expect(directive('img-src')).toBe("img-src 'self' data: blob:")
+  })
+
   it('allows connections only to the site and the API origin', () => {
     expect(directive('connect-src')).toBe("connect-src 'self' https://api.example.com")
     expect(buildContentSecurityPolicy({ apiOrigin: null, scriptHashes: [] })).toContain("connect-src 'self';")

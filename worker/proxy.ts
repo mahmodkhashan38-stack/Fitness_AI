@@ -23,6 +23,10 @@ export const PROXY_AUTH_HEADER = 'X-Fitness-Proxy-Auth'
 export const CLIENT_IP_HEADER = 'X-Fitness-Client-Ip'
 /** The API itself rejects bodies over 100 KB; refuse anything far larger before reading it. */
 export const MAX_BODY_BYTES = 1_000_000
+/** Profile image uploads (PUT /api/users/me/images/<kind>): the API accepts up to 10 MB. */
+export const MAX_IMAGE_BODY_BYTES = 10 * 1024 * 1024
+const IMAGE_UPLOAD_PATH = /^\/api\/users\/me\/images\/[^/]+$/
+const IMAGE_TOO_LARGE = 'Choose an image smaller than 10 MB.'
 
 /** Headers a client must not be able to set on the forwarded request. */
 const STRIPPED_REQUEST_HEADERS = [
@@ -37,10 +41,10 @@ const STRIPPED_REQUEST_HEADERS = [
   'true-client-ip',
 ]
 
-function errorResponse(status: number, code: string, message: string, retryAfterSeconds?: number): Response {
+function errorResponse(status: number, code: string, message: string, retryAfterSeconds?: number, fields?: Record<string, string>): Response {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   if (retryAfterSeconds !== undefined) headers.set('Retry-After', String(retryAfterSeconds))
-  return new Response(JSON.stringify({ error: { code, message } }), { status, headers })
+  return new Response(JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } }), { status, headers })
 }
 
 /** Bounds for the Retry-After sent with UPSTREAM_UNAVAILABLE (seconds). */
@@ -102,11 +106,15 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
   let body: ArrayBuffer | undefined
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
-      return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.')
-    }
+    const imageUpload = request.method === 'PUT' && IMAGE_UPLOAD_PATH.test(url.pathname)
+    const limit = imageUpload ? MAX_IMAGE_BODY_BYTES : MAX_BODY_BYTES
+    const tooLarge = () =>
+      imageUpload
+        ? errorResponse(413, 'PAYLOAD_TOO_LARGE', IMAGE_TOO_LARGE, undefined, { image: IMAGE_TOO_LARGE })
+        : errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.')
+    if (Number(request.headers.get('content-length') ?? 0) > limit) return tooLarge()
     body = await request.arrayBuffer()
-    if (body.byteLength > MAX_BODY_BYTES) return errorResponse(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large.')
+    if (body.byteLength > limit) return tooLarge()
   }
 
   let upstream: Response

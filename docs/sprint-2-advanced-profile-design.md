@@ -1,6 +1,6 @@
 # Sprint 2 — Advanced Profile: design requirements
 
-Status: **FIT-13 to FIT-16 implemented** (see their implementation notes below); FIT-17 not started. Sprint 2 builds on FIT-11 (authentication) and FIT-12
+Status: **FIT-13 to FIT-16 implemented**, plus profile images and account deletion (see *Data management and profile images* below); FIT-17 not started. Sprint 2 builds on FIT-11 (authentication) and FIT-12
 (mandatory fitness profile). Every ticket must keep FIT-11 and FIT-12 behaviour, data and tests intact.
 
 | Ticket | Title | Status |
@@ -82,6 +82,7 @@ so the user never loses their place. Only one card is in edit mode at a time.
 | Fitness Goals | Main goal | Existing FIT-12 field and PATCH | FIT-15 |
 | Training Preferences | Training days per week, experience level | FIT-12 field and FIT-15 optional `experienceLevel`, same PATCH | Further preferences when a feature needs them |
 | Account Settings | Email, theme, log out | No new account operations; links to the existing Settings page for theme | — |
+| Header images | Profile photo (avatar) and cover | `/api/users/me/images/{avatar,cover}`; Cloudinary (authenticated assets) | — |
 | Security (FIT-16) | Change password, active sessions, log out everywhere | `/api/auth/password`, `/api/auth/sessions`, `/api/auth/logout-all` | — |
 
 - **FIT-12 functionality is preserved:** the same validation rules and messages, the same API calls, PATCH of
@@ -256,6 +257,29 @@ Details, contract and test results: [fit-16-weight-history-security-qa-report.md
   page.
 - **Deployment:** two stages, backend first (the FIT-15 API rejects `weighedOn` as an unknown field). The change
   is additive; no migration.
+
+## Data management and profile images (before FIT-17)
+
+Goal: no user-entered data that can't be changed or removed, plus a profile photo and a cover.
+Audit, contract and test results: [profile-data-management-qa-report.md](profile-data-management-qa-report.md).
+
+### Decisions (product owner)
+
+- **Storage:** Cloudinary Free (no payment method; 25 credits a month for storage, bandwidth and
+  transformations). Changed from Cloudflare R2, which needs a payment method. Images are `authenticated`
+  assets, fetched by the API with signed URLs and served only to their owner; the credentials stay on the API.
+- **Cropping:** a built-in crop dialog (drag or arrow keys, zoom), no crop library.
+- **Account gap closed:** *Delete account* (password and confirmation; deletes everything, signs out every
+  device). Email change and "clear all weight history" were not chosen.
+- **Release:** after FIT-16, as its own two-stage release (backend first).
+
+### Rules
+
+- Required account and profile fields (name, email, password, sex, birth year, height, weight, goal, training
+  days) can be changed but not cleared; deleting the account is the way to remove them.
+- Optional values can be cleared (experience level → "Not set"; photo and cover → default).
+- Destructive actions ask first: removing an image, deleting a weight entry, logging out everywhere, deleting
+  the account (password). Cancel, Escape or closing a dialog changes nothing.
 
 ## FIT-17 — QA and Deployment (outline)
 

@@ -5,6 +5,7 @@ import * as accountSecurityApi from '@/services/api/account-security'
 import * as authApi from '@/services/api/auth'
 import { isApiError } from '@/services/api/errors'
 import * as fitnessProfileApi from '@/services/api/fitness-profile'
+import * as profileImagesApi from '@/services/api/profile-images'
 import type { AuthStatus, AuthUser } from '@/types/auth'
 
 
@@ -16,6 +17,8 @@ interface AuthState {
    */
   user: AuthUser | null
   unavailable?: SessionUnavailability
+  /** Signed out because this tab just deleted the account (the login page confirms it). */
+  accountDeleted?: boolean
 }
 
 /**
@@ -146,11 +149,21 @@ function AuthProvider({ children }: { children: ReactNode }) {
     setState({ status: 'unauthenticated', user: null })
   }, [])
 
+  const showUpdatedUser = useCallback<AuthContextValue['showUpdatedUser']>((user) => {
+    setState((current) => (current.status === 'authenticated' && current.user?.id === user.id ? { status: 'authenticated', user } : current))
+  }, [])
+
+  const deleteAccount = useCallback<AuthContextValue['deleteAccount']>(async (password) => {
+    await profileImagesApi.deleteAccount(password)
+    setState({ status: 'unauthenticated', user: null, accountDeleted: true })
+  }, [])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status: state.status,
       user: state.status === 'authenticated' ? state.user : null,
       unavailable: state.status === 'unavailable' ? (state.unavailable ?? null) : null,
+      accountDeleted: state.status === 'unauthenticated' && state.accountDeleted === true,
       slow,
       login,
       register,
@@ -158,9 +171,11 @@ function AuthProvider({ children }: { children: ReactNode }) {
       updateName,
       logout,
       logoutEverywhere,
+      showUpdatedUser,
+      deleteAccount,
       refresh,
     }),
-    [state, slow, login, register, completeOnboarding, updateName, logout, logoutEverywhere, refresh],
+    [state, slow, login, register, completeOnboarding, updateName, logout, logoutEverywhere, showUpdatedUser, deleteAccount, refresh],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -1,12 +1,13 @@
-import { KeyRound, LogOut, Monitor, ShieldCheck } from 'lucide-react'
+import { KeyRound, LogOut, Monitor, ShieldCheck, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { Alert, Badge, Button, Checkbox, Input, Skeleton } from '@/components/ui'
+import { Alert, Badge, Button, Checkbox, Dialog, Input, Skeleton } from '@/components/ui'
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/constants/auth'
 import { ROUTES } from '@/constants/routes'
 import ProfileSectionCard from '@/features/account/ProfileSectionCard'
 import { useAuth } from '@/hooks/useAuth'
 import { changePassword, endSession, fetchSessions, toPasswordChangeError, toSessionError } from '@/services/api/account-security'
+import { toAuthFormError } from '@/services/api/auth'
 import { getErrorFeedback } from '@/services/api/error-feedback'
 import type { PasswordChangeField, PasswordChangeValues, SessionInfo } from '@/types/account-security'
 import { validatePasswordChange } from '@/utils/password'
@@ -60,6 +61,7 @@ function SecurityCard({ email }: { email: string }) {
           }
         />
         <LogoutEverywhere />
+        <DeleteAccount />
       </div>
     </ProfileSectionCard>
   )
@@ -404,6 +406,115 @@ function LogoutEverywhere() {
           Log out everywhere
         </Button>
       )}
+    </section>
+  )
+}
+
+/**
+ * Deletes the account and everything stored for it. Destructive and irreversible, so it needs the
+ * password in a confirmation dialog; Cancel, Escape or closing the dialog change nothing.
+ */
+function DeleteAccount() {
+  const { deleteAccount } = useAuth()
+  const navigate = useNavigate()
+  const headingId = useId()
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<{ field: string | null; message: string | null }>({ field: null, message: null })
+  const [busy, setBusy] = useState(false)
+  const passwordRef = useRef<HTMLInputElement>(null)
+
+  // After a failed attempt the field is enabled again: put the cursor back in it.
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (busy || !refocus.current) return
+    passwordRef.current?.focus()
+    refocus.current = false
+  }, [busy, error])
+
+  const close = () => {
+    if (busy) return
+    setOpen(false)
+    setPassword('')
+    setError({ field: null, message: null })
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (busy) return
+    if (!password) {
+      setError({ field: 'Enter your password.', message: null })
+      refocus.current = true
+      passwordRef.current?.focus()
+      return
+    }
+    setBusy(true)
+    setError({ field: null, message: null })
+    try {
+      await deleteAccount(password)
+      navigate(ROUTES.login, { replace: true })
+    } catch (caught) {
+      const mapped = toAuthFormError<'password'>(caught, ['password'])
+      setBusy(false)
+      if (!mapped) return
+      refocus.current = true
+      setError({ field: mapped.fields.password ?? null, message: mapped.fields.password ? null : mapped.message })
+    }
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-border pt-5">
+      <SectionHeading id={headingId}>Delete account</SectionHeading>
+      <p className="text-body-sm text-foreground-muted">
+        Permanently deletes your account, fitness profile, weight history and photos, and signs you out on every device. This can’t be undone.
+      </p>
+      <Button variant="outline" leftIcon={<Trash2 aria-hidden="true" />} className="self-start text-danger" onClick={() => setOpen(true)}>
+        Delete account
+      </Button>
+      <Dialog
+        open={open}
+        onClose={close}
+        alert
+        closeOnBackdropClick={false}
+        title="Delete your account?"
+        description="Your account, fitness profile, weight history and photos will be deleted for good, and every device will be signed out."
+        footer={
+          <>
+            <Button variant="outline" onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" form={`${headingId}-form`} variant="destructive" loading={busy} loadingText="Deleting…">
+              Delete my account
+            </Button>
+          </>
+        }
+      >
+        <form id={`${headingId}-form`} noValidate aria-label="Delete account" onSubmit={(event) => void submit(event)} className="flex flex-col gap-3 pb-1">
+          {error.message && (
+            <Alert variant="danger" live>
+              {error.message}
+            </Alert>
+          )}
+          <Input
+            ref={passwordRef}
+            data-autofocus
+            label="Password"
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            required
+            maxLength={PASSWORD_MAX_LENGTH}
+            disabled={busy}
+            helperText="Enter your password to confirm."
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              setError({ field: null, message: null })
+            }}
+            error={error.field ?? undefined}
+          />
+        </form>
+      </Dialog>
     </section>
   )
 }

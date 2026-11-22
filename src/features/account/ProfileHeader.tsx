@@ -1,20 +1,24 @@
-import { Dumbbell, Gauge, Target } from 'lucide-react'
-import { Avatar, Badge, Skeleton } from '@/components/ui'
+import { Camera, Dumbbell, Gauge, ImageUp, Target } from 'lucide-react'
+import { useState } from 'react'
+import { Avatar, Badge, Button, IconButton, Skeleton } from '@/components/ui'
+import ProfileImageDialog from '@/features/account/ProfileImageDialog'
+import type { ProfileImageKind } from '@/types/profile-images'
 import type { AuthUser } from '@/types/auth'
 import type { FitnessProfile } from '@/types/fitness-profile'
 import { cn } from '@/utils/cn'
 import { describeProfile } from '@/utils/fitness-profile'
 
 /**
- * Full-width banner. `imageSrc` is the licensed high-resolution gym image once it is supplied
- * (docs/sprint-2-advanced-profile-design.md, FIT-13 §1); until then a placeholder made only
- * from theme tokens keeps the final size and position. Decorative either way.
+ * Full-width banner: the user's own cover image once uploaded, otherwise (or if it fails to load)
+ * a default cover made only from theme tokens. Decorative either way: the edit control sits outside.
  */
-export function ProfileHero({ imageSrc }: { imageSrc?: string }) {
+export function ProfileHero({ imageSrc }: { imageSrc?: string | null }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const showImage = Boolean(imageSrc) && failedSrc !== imageSrc
   return (
     <div className="relative h-36 overflow-hidden sm:h-48 lg:h-56" aria-hidden="true" data-testid="profile-hero">
-      {imageSrc ? (
-        <img src={imageSrc} alt="" className="size-full object-cover object-[45%_55%]" decoding="async" />
+      {showImage ? (
+        <img src={imageSrc ?? undefined} alt="" className="size-full object-cover" decoding="async" onError={() => setFailedSrc(imageSrc ?? null)} />
       ) : (
         <div
           className={cn(
@@ -82,17 +86,41 @@ export function ProfileHeader({
   profile: FitnessProfile | null
   loading: boolean
 }) {
+  const [editing, setEditing] = useState<ProfileImageKind | null>(null)
+  const [notice, setNotice] = useState('')
   return (
     <div className="overflow-hidden rounded-card border border-border bg-surface shadow-card">
-      <ProfileHero />
+      <div className="relative">
+        <ProfileHero imageSrc={user.coverUrl} />
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<ImageUp aria-hidden="true" />}
+          onClick={() => setEditing('cover')}
+          className="absolute top-3 right-3 bg-surface/90 shadow-card backdrop-blur-sm"
+        >
+          {user.coverUrl ? 'Change cover' : 'Add cover'}
+        </Button>
+      </div>
       <div className="flex flex-col gap-5 px-4 pb-5 sm:px-6 sm:pb-6 lg:flex-row lg:items-end lg:justify-between lg:gap-8 lg:px-8 lg:pt-5">
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:gap-5">
-          <Avatar
-            name={`Profile picture of ${user.name}`}
-            fallback="silhouette"
-            size="xl"
-            className="-mt-10 size-20 ring-4 ring-surface sm:-mt-14 sm:size-28 lg:-mt-[4.75rem]"
-          />
+          <div className="relative -mt-10 w-fit shrink-0 sm:-mt-14 lg:-mt-[4.75rem]">
+            <Avatar
+              name={user.avatarUrl ? `Profile photo of ${user.name}` : `Profile picture of ${user.name}`}
+              src={user.avatarUrl ?? undefined}
+              fallback="silhouette"
+              size="xl"
+              className="size-20 ring-4 ring-surface sm:size-28"
+            />
+            <IconButton
+              label={user.avatarUrl ? 'Change profile photo' : 'Add profile photo'}
+              icon={<Camera />}
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditing('avatar')}
+              className="absolute -right-1 -bottom-1 rounded-full shadow-card ring-2 ring-surface"
+            />
+          </div>
           <div className="flex min-w-0 flex-col gap-1.5 sm:pb-1">
             <p className="text-h2 break-words text-foreground">{user.name}</p>
             {loading ? (
@@ -117,6 +145,12 @@ export function ProfileHeader({
         </div>
         {loading ? <StatsSkeleton /> : profile && <ProfileStats profile={profile} />}
       </div>
+      <p role="status" className={cn('px-4 pb-4 text-body-sm text-success sm:px-6 lg:px-8', !notice && 'sr-only')}>
+        {notice}
+      </p>
+      {(['avatar', 'cover'] as const).map((kind) => (
+        <ProfileImageDialog key={kind} kind={kind} open={editing === kind} onClose={() => setEditing(null)} onChanged={setNotice} />
+      ))}
     </div>
   )
 }

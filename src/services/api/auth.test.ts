@@ -31,7 +31,7 @@ afterEach(() => {
 describe('auth API', () => {
   it('fetchCurrentUser returns the user, or null for 401 (no session)', async () => {
     fetchMock.mockResolvedValueOnce(json({ user }))
-    expect(await fetchCurrentUser()).toEqual(user)
+    expect(await fetchCurrentUser()).toEqual({ ...user, avatarUrl: null, coverUrl: null })
     expect(fetchMock.mock.calls[0]![0]).toBe('/api/auth/me')
 
     fetchMock.mockResolvedValueOnce(json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401))
@@ -70,7 +70,18 @@ describe('auth API', () => {
     // The onboarding state is required (FIT-12): a missing or non-boolean flag fails closed.
     expect(() => parseAuthUser({ ...user, onboardingCompleted: undefined })).toThrow()
     expect(() => parseAuthUser({ ...user, onboardingCompleted: 'true' })).toThrow()
-    expect(parseAuthUser({ ...user, passwordHash: 'x' })).toEqual(user) // extra fields dropped
+    expect(parseAuthUser({ ...user, passwordHash: 'x' })).toEqual({ ...user, avatarUrl: null, coverUrl: null }) // extra fields dropped
+  })
+
+  it('reads the profile image URLs, accepting only the API’s own image paths', () => {
+    const avatarUrl = '/api/users/me/images/avatar?v=0a1b2c3d4e5f60718293a4b5'
+    const coverUrl = '/api/users/me/images/cover?v=ffeeddccbbaa998877665544'
+    expect(parseAuthUser({ ...user, avatarUrl, coverUrl })).toMatchObject({ avatarUrl, coverUrl })
+    // An API from before profile images: no images.
+    expect(parseAuthUser(user)).toMatchObject({ avatarUrl: null, coverUrl: null })
+    for (const bad of ['https://evil.example/x.png', 'javascript:alert(1)', '/api/users/me/images/avatar?v=x"><', 42, '/api/users/other/images/avatar?v=ab']) {
+      expect(() => parseAuthUser({ ...user, avatarUrl: bad })).toThrow()
+    }
   })
 })
 

@@ -522,7 +522,7 @@ The design follows the frontend contracts in `src/types/models/`.
 
 | Collection | Fields (beyond `_id`, timestamps) | Indexes | Notes |
 |---|---|---|---|
-| `users` | `email`, `name`, `passwordHash` | unique `email` (stored lower-case, trimmed) | Authentication data only. `passwordHash` excluded from queries by default (`select: false`). |
+| `users` | `email`, `name`, `passwordHash`, `avatar?`, `cover?` (`{ key, updatedAt }`) | unique `email` (stored lower-case, trimmed) | Authentication data and references to the profile images. `passwordHash` excluded from queries by default (`select: false`). The images themselves are in Cloudinary as `authenticated` assets (see *Profile images* below), never in MongoDB. |
 | `fitnessprofiles` (**implemented**, FIT-12; birth year FIT-14) | `userId`, `sex`, `birthYear` (or `age` on profiles saved before FIT-14, until the user adds a birth year; exactly one), `heightCm`, `weightKg`, `goal`, `trainingDaysPerWeek`, `experienceLevel` (optional, FIT-15), `onboardingCompletedAt` | unique `userId` | One per user, created together with the user in one transaction (or by onboarding for older accounts). A separate collection rather than embedded in `users`, so workout planning, nutrition targets, progress and the AI coach can read it without loading authentication data. Its existence means onboarding is complete. See section 11. |
 | `workouts` | `userId`, `name`, `date` (Date), `exercises[]` | `{ userId: 1, date: -1 }` | Exercises are embedded subdocuments (`name`, `muscleGroup`, `sets[{ repetitions, weightKg \| null, completed }]`); their `_id` is the frontend `Exercise.id`. Workouts are read and written as a unit; limit e.g. 50 exercises × 50 sets. |
 | `exercises` | — | — | **Not a separate collection for now**: in the frontend model an exercise belongs to one workout. A shared exercise catalogue (names, muscle groups, instructions) can become its own collection later and be referenced by id. |
@@ -646,6 +646,22 @@ Contracts, validation rules and test results: [fit-12-registration-onboarding-qa
 | `features/auth/RegisterForm.tsx` | features | Four-step registration (values kept across steps; errors jump to their step) |
 | `features/account/*` | features | Onboarding form; Profile page (FIT-13): header with hero, silhouette avatar and statistics, five section cards with in-card editing |
 | `app/auth/AuthGate.tsx` | app | `RequireOnboarding` (app shell) and `OnboardingOnly` (`/onboarding`); `/onboarding` is never a redirect target, so no loops |
+
+### Profile images and account deletion
+
+| Path | Responsibility |
+|---|---|
+| `backend/src/images/processing.ts` | Type by content (JPG/PNG/WebP), 10 MB and 50-megapixel limits, orientation, crop, resize (photo 512 × 512, cover 1800 × 600), re-encode as WebP (drops all metadata) with `sharp` |
+| `backend/src/images/storage.ts` | `ImageStore`; production: Cloudinary, assets of type `authenticated` (viewable only through URLs signed with the API secret). Signed Upload API uploads and `destroy` calls, Admin API deletion by prefix, signed delivery URLs, all built on the server without an SDK. Public IDs `users/<user id>/<kind>-<random>` |
+| `backend/src/services/profile-image-service.ts`, `routes/profile-images.ts` | `PUT`/`GET`/`DELETE /api/users/me/images/{avatar,cover}`: new key per upload, old file deleted after the user points to the new one, versioned same-origin URLs (`private, immutable`) |
+| `backend/src/services/account-deletion-service.ts` | `DELETE /api/users/me` (password): user, profile, weight history and sessions in one transaction, then every object under the user's prefix |
+| `src/services/api/profile-images.ts` | Upload with progress (XMLHttpRequest), removal, account deletion, error copy |
+| `features/account/ProfileImageDialog.tsx`, `utils/crop.ts` | Choose, crop (drag, arrow keys, zoom), upload, remove with confirmation |
+
+The browser never talks to Cloudinary and never sees a Cloudinary URL, signature or key: the API fetches the image with a signed URL and serves it itself (same origin,
+so the CSP needs only `img-src 'self'`, plus `blob:` for the local preview while cropping). The Worker
+accepts bodies up to 10 MB on the upload route only (1 MB elsewhere); raw image bodies are allowed by
+`csrfProtection` only on that `PUT` route, which still requires an allowed Origin.
 
 ### Weight history (FIT-16)
 

@@ -87,7 +87,7 @@ function AccountMenu() {
       >
         <span className="sr-only">Account menu for {displayName}</span>
         <span aria-hidden="true" className="flex">
-          <Avatar name={displayName} size="md" className="size-9" />
+          <Avatar name={displayName} src={user?.avatarUrl ?? undefined} size="md" className="size-9" />
         </span>
         <ChevronDown className="hidden size-4 text-foreground-muted lg:block" aria-hidden="true" />
       </button>
@@ -104,7 +104,7 @@ function AccountMenu() {
         )}
       >
         <div className="flex items-center gap-3 px-2 py-2">
-          <Avatar name={displayName} size="md" />
+          <Avatar name={displayName} src={user?.avatarUrl ?? undefined} size="md" />
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-label text-foreground">{displayName}</span>
             {user && <span className="truncate text-caption text-foreground-muted">{user.email}</span>}

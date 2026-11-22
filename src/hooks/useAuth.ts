@@ -19,6 +19,8 @@ export interface AuthContextValue {
   user: AuthUser | null
   /** Why and until when the session can't be verified (status `unavailable` only), else null. */
   unavailable: SessionUnavailability | null
+  /** True after this tab deleted the account, until someone signs in again (the login page confirms the deletion). */
+  accountDeleted: boolean
   /** True while a session check has been running for a few seconds (e.g. server cold start). */
   slow: boolean
   /** Throws ApiError on failure (map with toAuthFormError). */
@@ -36,6 +38,10 @@ export interface AuthContextValue {
   logout: () => Promise<void>
   /** Ends every session of the account, this one included (FIT-16), then behaves like logout. */
   logoutEverywhere: () => Promise<void>
+  /** Shows a user the API just returned (e.g. after a photo upload) everywhere in the app. */
+  showUpdatedUser: (user: AuthUser) => void
+  /** Deletes the account and all its data (password required), then behaves like logout. Throws ApiError. */
+  deleteAccount: (password: string) => Promise<void>
   /** Checks the session again now (e.g. a Retry button). */
   refresh: () => void
 }

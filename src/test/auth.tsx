@@ -9,6 +9,8 @@ export const TEST_USER: AuthUser = {
   name: 'Alex Carter',
   createdAt: '2026-11-20T10:00:00.000Z',
   onboardingCompleted: true,
+  avatarUrl: null,
+  coverUrl: null,
 }
 
 /** A fixed auth context for component and route tests (no network). */
@@ -18,6 +20,7 @@ export function createAuthValue(overrides: Partial<AuthContextValue> = {}): Auth
     status,
     user: status === 'authenticated' ? TEST_USER : null,
     slow: false,
+    accountDeleted: false,
     login: vi.fn(async () => TEST_USER),
     register: vi.fn(async () => TEST_USER),
     completeOnboarding: vi.fn(async () => {}),
@@ -25,6 +28,8 @@ export function createAuthValue(overrides: Partial<AuthContextValue> = {}): Auth
     updateName: vi.fn(async (name: string) => ({ ...TEST_USER, name })),
     logout: vi.fn(async () => {}),
     logoutEverywhere: vi.fn(async () => {}),
+    showUpdatedUser: vi.fn(),
+    deleteAccount: vi.fn(async () => {}),
     refresh: vi.fn(),
     ...overrides,
   }

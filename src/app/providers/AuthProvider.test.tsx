@@ -214,6 +214,38 @@ describe('AuthProvider', () => {
     expect(latest.current!.user!.name).toBe('Alex')
   })
 
+  it('showUpdatedUser shows a user the API returned (e.g. a new photo) only for the same account', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ user }))
+    renderProvider()
+    await settle()
+    const avatarUrl = '/api/users/me/images/avatar?v=0123456789abcdef01234567'
+    await act(async () => auth.showUpdatedUser({ ...user, avatarUrl, coverUrl: null }))
+    expect(latest.current!.user!.avatarUrl).toBe(avatarUrl)
+    await act(async () => auth.showUpdatedUser({ ...user, id: 'someone-else', avatarUrl: null, coverUrl: null }))
+    expect(latest.current!.user!.avatarUrl).toBe(avatarUrl)
+  })
+
+  it('deleteAccount signs out and marks the account as deleted; a failure changes nothing', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ user }))
+    renderProvider()
+    await settle()
+    fetchMock.mockResolvedValueOnce(Response.json({ error: { code: 'VALIDATION_FAILED', fields: { password: 'x' } } }, { status: 400 }))
+    await act(async () => {
+      await expect(auth.deleteAccount('wrong')).rejects.toMatchObject({ status: 400 })
+    })
+    expect(status()).toBe('authenticated:alex@example.com:fast')
+    expect(latest.current!.accountDeleted).toBe(false)
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await act(async () => {
+      await auth.deleteAccount('right')
+    })
+    const [url, init] = fetchMock.mock.calls[2] as [string, RequestInit]
+    expect([url, init.method, init.body]).toEqual(['/api/users/me', 'DELETE', JSON.stringify({ password: 'right' })])
+    expect(status()).toBe('unauthenticated:-:fast')
+    expect(latest.current!.accountDeleted).toBe(true)
+  })
+
   describe('rate limited or upstream unavailable (FIT-11 hotfix)', () => {
     const rateLimited = (retryAfter?: string, body: unknown = { error: { code: 'RATE_LIMITED', message: 'x' } }) =>
       typeof body === 'string'

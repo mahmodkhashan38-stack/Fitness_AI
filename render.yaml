@@ -37,3 +37,11 @@ services:
       # Dedicated least-privilege Atlas user, mongodb+srv:// (TLS). Never commit this value.
       - key: MONGODB_URI
         sync: false
+      # Cloudinary (free plan) for profile photos and covers (authenticated assets, served only
+      # through the API). Required: the API refuses to start without them. The secret is a secret.
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

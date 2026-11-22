@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from './index.ts'
-import { CLIENT_IP_HEADER, MAX_BODY_BYTES, parseApiOrigin, PROXY_AUTH_HEADER, type Env } from './proxy.ts'
+import { CLIENT_IP_HEADER, MAX_BODY_BYTES, MAX_IMAGE_BODY_BYTES, parseApiOrigin, PROXY_AUTH_HEADER, type Env } from './proxy.ts'
 
 const env: Env = { API_ORIGIN: 'https://api.example.onrender.com', PROXY_SECRET: 'secret-0123456789abcdefghijklmnopqrstuv' }
 
@@ -98,6 +98,53 @@ describe('API proxy Worker', () => {
     )
     expect(response.status).toBe(413)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('forwards profile image uploads up to 10 MB unchanged, and only on the upload route', async () => {
+    const { calls } = mockUpstream()
+    const image = new Uint8Array(3 * 1024 * 1024)
+    image.set([0xff, 0xd8, 0xff])
+    const upload = await worker.fetch(
+      new Request('https://app.example/api/users/me/images/avatar?x=0&y=0&w=1&h=1', { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: image }),
+      env,
+    )
+    expect(upload.status).toBe(200)
+    expect(calls[0]!.url).toBe('https://api.example.onrender.com/api/users/me/images/avatar?x=0&y=0&w=1&h=1')
+    expect(new Uint8Array(await calls[0]!.arrayBuffer())).toEqual(image)
+
+    // The larger limit doesn't apply to other routes or methods.
+    const json = await worker.fetch(
+      new Request('https://app.example/api/users/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: 'x'.repeat(MAX_BODY_BYTES + 1) }),
+      env,
+    )
+    expect(json.status).toBe(413)
+    const post = await worker.fetch(new Request('https://app.example/api/users/me/images/avatar', { method: 'POST', body: image }), env)
+    expect(post.status).toBe(413)
+  })
+
+  it('refuses images over 10 MB with the form message, without forwarding them', async () => {
+    const { fetchMock } = mockUpstream()
+    const response = await worker.fetch(
+      new Request('https://app.example/api/users/me/images/cover', {
+        method: 'PUT',
+        headers: { 'Content-Length': String(MAX_IMAGE_BODY_BYTES + 1), 'Content-Type': 'image/png' },
+        body: 'x',
+      }),
+      env,
+    )
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'Choose an image smaller than 10 MB.', fields: { image: 'Choose an image smaller than 10 MB.' } },
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('passes image responses through with their own caching headers', async () => {
+    mockUpstream(new Response(new Uint8Array([1, 2]), { headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=31536000, immutable' } }))
+    const response = await worker.fetch(new Request('https://app.example/api/users/me/images/avatar?v=abc'), env)
+    expect(response.headers.get('content-type')).toBe('image/webp')
+    expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2]))
   })
 
   it('never forwards when misconfigured, and only handles /api paths', async () => {

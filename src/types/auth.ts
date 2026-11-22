@@ -12,6 +12,10 @@ export interface AuthUser {
    * them to onboarding before any fitness feature.
    */
   onboardingCompleted: boolean
+  /** Same-origin URL of the profile photo, or null for the default silhouette. */
+  avatarUrl: string | null
+  /** Same-origin URL of the profile cover, or null for the default cover. */
+  coverUrl: string | null
 }
 
 export interface LoginCredentials {

@@ -38,7 +38,8 @@ export function buildContentSecurityPolicy({ apiOrigin, scriptHashes }: { apiOri
     'script-src': ["'self'", ...scriptHashes],
     // Tailwind output is a static file; React sets inline styles through the DOM (allowed without 'unsafe-inline').
     'style-src': ["'self'"],
-    'img-src': ["'self'", 'data:'],
+    // blob: previews a photo chosen for upload (an object URL of the user's own file) before it is cropped.
+    'img-src': ["'self'", 'data:', 'blob:'],
     'font-src': ["'self'"],
     'connect-src': ["'self'", ...(apiOrigin ? [apiOrigin] : [])],
     'manifest-src': ["'self'"],

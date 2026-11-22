@@ -54,7 +54,7 @@ async function registerUntil(page: Page, step: 'body' | 'goals' | 'review') {
   await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
 }
 
-const { standard, longDetails, legacy, onboarding, history } = ACCOUNTS
+const { standard, longDetails, legacy, onboarding, history, withImages } = ACCOUNTS
 
 const SCENARIOS: Scenario[] = [
   // Public pages
@@ -166,6 +166,63 @@ const SCENARIOS: Scenario[] = [
     ready: async (page) => {
       await region(page, 'Security').getByRole('button', { name: 'Log out everywhere' }).click()
       await expect(page.getByRole('group', { name: 'Log out everywhere?' })).toBeVisible()
+    },
+  },
+
+  // Profile photo and cover
+  {
+    name: 'profile: photo and cover with the longest name',
+    account: withImages,
+    path: '/profile',
+    ready: async (page) => {
+      await expect(page.getByRole('img', { name: /^Profile photo of/ })).toBeVisible()
+      await expect(page.getByTestId('profile-hero').locator('img')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Change cover' })).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: photo crop dialog',
+    account: withImages,
+    path: '/profile',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change profile photo' }).click()
+      await page.getByTestId('avatar-file-input').setInputFiles('e2e/fixtures/portrait.jpg')
+      await expect(page.getByRole('slider', { name: 'Zoom' })).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: cover crop dialog with an error',
+    account: standard,
+    path: '/profile',
+    ready: async (page) => {
+      await page.route('**/api/users/me/images/cover?*', (route) =>
+        route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'IMAGE_STORAGE_UNAVAILABLE', message: 'x' } }) }),
+      )
+      await page.getByRole('button', { name: 'Add cover' }).click()
+      await page.getByTestId('cover-file-input').setInputFiles('e2e/fixtures/landscape.webp')
+      await page.getByRole('dialog').getByRole('button', { name: 'Save cover' }).click()
+      await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: remove photo confirmation',
+    account: withImages,
+    path: '/profile',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Change profile photo' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Remove photo' }).click()
+      await expect(page.getByRole('alertdialog', { name: 'Remove your profile photo?' })).toBeVisible()
+    },
+  },
+  {
+    name: 'profile: delete account dialog with an error',
+    account: withImages,
+    path: '/profile',
+    ready: async (page) => {
+      await region(page, 'Security').getByRole('button', { name: 'Delete account' }).click()
+      const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' })
+      await confirm.getByRole('button', { name: 'Delete my account' }).click()
+      await expect(confirm.getByText('Enter your password.')).toBeVisible()
     },
   },
 

@@ -18,7 +18,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export function parseAuthUser(value: unknown): AuthUser {
   if (!isRecord(value)) throw new TypeError('Unexpected user payload')
-  const { id, email, name, createdAt, onboardingCompleted } = value
+  const { id, email, name, createdAt, onboardingCompleted, avatarUrl, coverUrl } = value
   if (
     typeof id !== 'string' ||
     typeof email !== 'string' ||
@@ -28,8 +28,19 @@ export function parseAuthUser(value: unknown): AuthUser {
   ) {
     throw new TypeError('Unexpected user payload')
   }
-  return { id, email, name, createdAt, onboardingCompleted }
+  return { id, email, name, createdAt, onboardingCompleted, avatarUrl: readImageUrl(avatarUrl), coverUrl: readImageUrl(coverUrl) }
 }
+
+/** Only the API's own image URLs are used as image sources. Missing (an API before profile photos) means none. */
+function readImageUrl(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string' || !/^\/api\/users\/me\/images\/(?:avatar|cover)\?v=[0-9a-f]{1,64}$/.test(value)) {
+    throw new TypeError('Unexpected user payload')
+  }
+  return value
+}
+
+export { parseUserResponse }
 
 const parseUserResponse = (data: unknown): AuthUser => {
   if (!isRecord(data)) throw new TypeError('Unexpected response')

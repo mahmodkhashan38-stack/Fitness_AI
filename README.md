@@ -128,6 +128,7 @@ cp .env.example .env         # PowerShell: Copy-Item .env.example .env
 | `CORS_ORIGIN` | In production | Comma-separated exact origins of the app (CORS and the CSRF allowlist). Development default: `http://localhost:5173`. In production every entry must be `https`; `*` is never accepted. |
 | `TRUST_PROXY_HOPS` | In production | Number of reverse proxies in front of the API whose `X-Forwarded-For` entries are trusted (client IP for rate limiting). Default `0` (local). Render: `1`. |
 | `PROXY_SECRET` | In production | Shared secret with the Cloudflare Worker (≥ 32 characters). When set, every request except `GET /api/health` must carry it, so the API is only reachable through the app. Secret. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | In production | Cloudinary (free plan) for profile photos and covers, stored as `authenticated` assets and served only through the API. All three or none; without them, locally, photo uploads answer 503. The API secret is a secret. `CLOUDINARY_API_ORIGIN` / `CLOUDINARY_DELIVERY_ORIGIN` (local testing only) point at a stand-in server. |
 
 The server validates all variables at start-up, prints every problem (never secret values) and exits
 with code 1 if anything is wrong. `backend/.env` is loaded with Node's built-in `process.loadEnvFile`

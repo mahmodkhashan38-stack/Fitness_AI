@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { Page, Route } from '@playwright/test'
 import type { SessionInfo } from '@/types/account-security'
 import type { AuthUser } from '@/types/auth'
@@ -21,8 +22,10 @@ export interface MockAccount {
   weightEntries?: WeightEntry[]
   /** FIT-16 login sessions. Default: just this device. */
   sessions?: SessionInfo[]
-  /** The current password, for the FIT-16 password change. Default: CURRENT_PASSWORD. */
+  /** The current password, for the FIT-16 password change and account deletion. Default: CURRENT_PASSWORD. */
   password?: string
+  /** Which profile images exist (the mock serves a stand-in for the processed image). */
+  images?: Partial<Record<'avatar' | 'cover', true>>
 }
 
 export const CURRENT_PASSWORD = 'correct horse battery staple'
@@ -45,7 +48,7 @@ const THIS_DEVICE: SessionInfo = {
 export interface MockApi {
   /** API calls the mock doesn't handle; a test should expect this to be empty. */
   unexpected: string[]
-  /** Request bodies of the writes the app made, in order. */
+  /** Request bodies of the writes the app made, in order (image uploads: size, type and crop). */
   writes: { call: string; body: unknown }[]
   /** The current state (after the writes). */
   account: () => MockAccount | null
@@ -65,6 +68,8 @@ const user = (overrides: Partial<AuthUser> = {}): AuthUser => ({
   name: 'Alex Rivera',
   createdAt: '2026-01-15T09:30:00.000Z',
   onboardingCompleted: true,
+  avatarUrl: null,
+  coverUrl: null,
   ...overrides,
 })
 
@@ -95,6 +100,17 @@ export const ACCOUNTS = {
   legacy: { user: user({ name: 'Omar Haddad', email: 'omar@example.com' }), profile: profile({ birthYear: null, age: 41, sex: 'male' }) },
   /** Created before FIT-12: no profile yet, with a long email (onboarding page). */
   onboarding: { user: user({ name: LONG_NAME, email: LONG_EMAIL, onboardingCompleted: false }), profile: null },
+  /** Profile photo and cover, with the longest name: the widest header. */
+  withImages: {
+    user: user({
+      name: LONG_NAME,
+      email: LONG_EMAIL,
+      avatarUrl: '/api/users/me/images/avatar?v=00000000000000000000000a',
+      coverUrl: '/api/users/me/images/cover?v=00000000000000000000000c',
+    }),
+    profile: profile({ experienceLevel: 'advanced' }),
+    images: { avatar: true, cover: true },
+  },
   /** FIT-16: a year of history (more than the collapsed list shows) and several sessions with long labels. */
   history: {
     user: user(),
@@ -116,17 +132,54 @@ function syncWeight(account: MockAccount): MockAccount {
   return latest && account.profile ? { ...account, profile: { ...account.profile, weightKg: latest.weightKg } } : account
 }
 
+/** Stand-ins for what the API returns after processing (WebP, final size). */
+const PROCESSED = {
+  avatar: readFileSync(new URL('../fixtures/processed-avatar.webp', import.meta.url)),
+  cover: readFileSync(new URL('../fixtures/processed-cover.webp', import.meta.url)),
+}
+
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 /** Answers /api/* for `initial` (null: signed out). */
 export async function mockApi(page: Page, initial: MockAccount | null): Promise<MockApi> {
   let account: MockAccount | null = initial ? structuredClone(initial) : null
+  let imageVersion = 0
   const api: MockApi = { unexpected: [], writes: [], account: () => account }
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
-    const call = `${request.method()} ${new URL(request.url()).pathname}`
+    const url = new URL(request.url())
+    const call = `${request.method()} ${url.pathname}`
+
+    // ---- Profile images (binary bodies) ----
+    const image = /^(PUT|GET|DELETE) \/api\/users\/me\/images\/(avatar|cover)$/.exec(call)
+    if (image && account) {
+      const [, method, kind] = image as unknown as [string, 'PUT' | 'GET' | 'DELETE', 'avatar' | 'cover']
+      const urlKey = kind === 'avatar' ? 'avatarUrl' : 'coverUrl'
+      if (method === 'GET') {
+        if (!account.images?.[kind] || account.user[urlKey] !== `${url.pathname}${url.search}`) return json(route, 404, { error: { code: 'IMAGE_NOT_FOUND', message: 'x' } })
+        return route.fulfill({ status: 200, contentType: 'image/webp', body: PROCESSED[kind], headers: { 'Cache-Control': 'private, max-age=31536000, immutable' } })
+      }
+      if (method === 'DELETE') {
+        api.writes.push({ call, body: undefined })
+        const { [kind]: _removed, ...images } = account.images ?? {}
+        void _removed
+        account = { ...account, images, user: { ...account.user, [urlKey]: null } }
+        return json(route, 200, { user: account.user })
+      }
+      // Playwright doesn't expose a File body; the bytes themselves are checked in the real-stack run.
+      const contentType = request.headers()['content-type'] ?? ''
+      api.writes.push({ call, body: { contentType, crop: Object.fromEntries(url.searchParams) } })
+      imageVersion += 1
+      account = {
+        ...account,
+        images: { ...account.images, [kind]: true },
+        user: { ...account.user, [urlKey]: `/api/users/me/images/${kind}?v=${imageVersion.toString(16).padStart(24, '0')}` },
+      }
+      return json(route, 200, { user: account.user })
+    }
+
     const body: unknown = request.postData() ? request.postDataJSON() : undefined
 
     if (call === 'GET /api/auth/me') {
@@ -206,6 +259,14 @@ export async function mockApi(page: Page, initial: MockAccount | null): Promise<
       const ended = sessions.filter((s) => !s.current).length
       account = { ...account, sessions: sessions.filter((s) => s.current), password: (body as { newPassword: string }).newPassword }
       return json(route, 200, { endedSessions: ended })
+    }
+    if (call === 'DELETE /api/users/me' && account) {
+      api.writes.push({ call, body })
+      if ((body as { password?: string }).password !== (account.password ?? CURRENT_PASSWORD)) {
+        return json(route, 400, { error: { code: 'VALIDATION_FAILED', message: 'x', fields: { password: 'Your password is incorrect.' } } })
+      }
+      account = null
+      return route.fulfill({ status: 204 })
     }
     if (call === 'POST /api/auth/logout-all' && account) {
       api.writes.push({ call, body })
