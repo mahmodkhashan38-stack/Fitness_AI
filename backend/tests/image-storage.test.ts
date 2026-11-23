@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createCloudinaryImageStore, ImageStorageError, signDeliveryPath, signUploadParams } from '../src/images/storage.js'
+import { createCloudinaryImageStore, ImageStorageError, sanitizeProviderMessage, signDeliveryPath, signUploadParams, type StorageFailure } from '../src/images/storage.js'
 
 const CONFIG = {
   cloudName: 'fitness-ai',
@@ -129,5 +129,116 @@ describe('Cloudinary image store', () => {
     await expect(store.get('users/abc/x.png')).rejects.toThrow()
     await expect(store.deletePrefix('')).rejects.toThrow()
     await expect(store.deletePrefix('users/abc')).rejects.toThrow()
+  })
+})
+
+/** The failure an operation threw (fails the test if it didn't throw an ImageStorageError). */
+async function failureOf(promise: Promise<unknown>): Promise<StorageFailure> {
+  const error = await promise.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  )
+  expect(error).toBeInstanceOf(ImageStorageError)
+  return (error as ImageStorageError).failure
+}
+
+/** Everything about a failure that could be logged, as one string. */
+const loggable = (failure: StorageFailure) => JSON.stringify(failure)
+
+describe('storage failures keep a safe description of what went wrong', () => {
+  const uploadWith = (respond: (request: Request) => Response | Promise<Response>) =>
+    failureOf(createCloudinaryImageStore(CONFIG, fakeFetch(respond).impl).put(KEY, new Uint8Array([1, 2, 3]), 'image/webp'))
+
+  it('invalid credentials: 401 with Cloudinary’s reason, without the string to sign or the signature', async () => {
+    const signature = 'a'.repeat(40)
+    const failure = await uploadWith(() =>
+      Response.json(
+        { error: { message: `Invalid Signature ${signature}. String to sign - 'overwrite=false&public_id=${PUBLIC_ID}&timestamp=1795000000&type=authenticated'.` } },
+        { status: 401 },
+      ),
+    )
+    expect(failure).toEqual({
+      operation: 'upload',
+      category: 'credentials',
+      httpStatus: 401,
+      providerCode: 'invalid_signature',
+      providerMessage: 'Invalid Signature [hex]',
+      durationMs: expect.any(Number),
+    })
+    expect(loggable(failure)).not.toMatch(new RegExp(`${signature}|String to sign|${PUBLIC_ID}|1795000000|${CONFIG.apiSecret}`))
+  })
+
+  it('unknown API key and unknown cloud name get their own codes, without the key itself', async () => {
+    const key = await uploadWith(() => Response.json({ error: { message: `Unknown API key ${CONFIG.apiKey}` } }, { status: 401 }))
+    expect(key).toMatchObject({ category: 'credentials', providerCode: 'unknown_api_key', providerMessage: 'Unknown API key [number]' })
+    expect(loggable(key)).not.toContain(CONFIG.apiKey)
+    const cloud = await uploadWith(() => Response.json({ error: { message: 'Invalid cloud_name fitness-ai' } }, { status: 404 }))
+    expect(cloud).toMatchObject({ category: 'not_found', httpStatus: 404, providerCode: 'invalid_cloud_name' })
+  })
+
+  it.each([
+    [400, { error: { message: 'Missing required parameter - file' } }, 'bad_request', 'missing_parameter'],
+    [403, { error: { message: 'Product environment is disabled' } }, 'forbidden', 'account_disabled'],
+    [420, { error: { message: 'Rate Limit Exceeded' } }, 'rate_limited', 'rate_limited'],
+    [429, { error: { message: 'Too many requests' } }, 'rate_limited', 'other'],
+    [400, { error: { message: 'Monthly usage limit exceeded' } }, 'bad_request', 'over_quota'],
+    [409, { error: { message: 'Something new' } }, 'http_error', 'other'],
+  ] as const)('Cloudinary API error %i', async (status, body, category, providerCode) => {
+    expect(await uploadWith(() => Response.json(body, { status }))).toMatchObject({ operation: 'upload', category, httpStatus: status, providerCode })
+  })
+
+  it('a server error page without JSON keeps the status only', async () => {
+    const failure = await uploadWith(() => new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }))
+    expect(failure).toEqual({ operation: 'upload', category: 'server_error', httpStatus: 502, durationMs: expect.any(Number) })
+  })
+
+  it('delivery errors use the x-cld-error header', async () => {
+    const failure = await failureOf(
+      createCloudinaryImageStore(CONFIG, fakeFetch(() => new Response(null, { status: 401, headers: { 'x-cld-error': 'Unauthenticated access' } })).impl).get(KEY),
+    )
+    expect(failure).toMatchObject({ operation: 'read', category: 'credentials', httpStatus: 401, providerCode: 'access_denied', providerMessage: 'Unauthenticated access' })
+  })
+
+  it('timeouts and network errors: no status, the system code when there is one', async () => {
+    const timeout = await uploadWith(() => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError')))
+    expect(timeout).toEqual({ operation: 'upload', category: 'timeout', durationMs: expect.any(Number) })
+    const refused = await uploadWith(() => Promise.reject(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })))
+    expect(refused).toEqual({ operation: 'upload', category: 'network', networkCode: 'ECONNREFUSED', durationMs: expect.any(Number) })
+    const odd = await uploadWith(() => Promise.reject(new TypeError('fetch failed', { cause: { code: 'see https://api.cloudinary.com/x?signature=abc' } })))
+    expect(odd).toEqual({ operation: 'upload', category: 'network', durationMs: expect.any(Number) })
+  })
+
+  it('unexpected responses: not JSON, or not the private asset that was asked for (returned values not kept)', async () => {
+    expect(await uploadWith(() => new Response('ok', { status: 200 }))).toMatchObject({ category: 'invalid_response', httpStatus: 200 })
+    const publicType = await uploadWith(() => Response.json({ public_id: PUBLIC_ID, type: 'upload' }))
+    expect(publicType).toMatchObject({ category: 'unexpected_result', providerMessage: 'type is upload, expected authenticated' })
+    const otherId = await uploadWith(() => Response.json({ public_id: 'someone/else', type: 'authenticated' }))
+    expect(otherId).toMatchObject({ category: 'unexpected_result', providerMessage: 'public_id differs from the one requested (string)' })
+    expect(loggable(otherId)).not.toContain('someone/else')
+    const destroy = await failureOf(createCloudinaryImageStore(CONFIG, fakeFetch(() => Response.json({ result: 'error' })).impl).delete(KEY))
+    expect(destroy).toMatchObject({ operation: 'delete', category: 'unexpected_result', providerMessage: 'result is error' })
+  })
+
+  it('records how long the operation took until it failed', async () => {
+    vi.useRealTimers()
+    const failure = await uploadWith(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      return Response.json({ error: { message: 'Server error' } }, { status: 500 })
+    })
+    expect(failure.durationMs).toBeGreaterThanOrEqual(25)
+    expect(failure.durationMs).toBeLessThan(5000)
+  })
+})
+
+describe('sanitizeProviderMessage', () => {
+  it('removes URLs, signatures, long tokens, keys and control characters, and limits the length', () => {
+    expect(sanitizeProviderMessage('Resource not found - https://res.cloudinary.com/fitness-ai/image/authenticated/s--AbCd_123--/users/x.webp')).toBe(
+      'Resource not found - [url]',
+    )
+    expect(sanitizeProviderMessage('bad s--AbCd_123-- token')).toBe('bad [signature] token')
+    expect(sanitizeProviderMessage('api_key=123456789012345 and secret QWERTYUIOPASDFGHJKLZXCVBNM123456789')).toBe('api_key=[redacted] and secret [redacted]')
+    expect(sanitizeProviderMessage('line one\nline\u0007two')).toBe('line one line two')
+    expect(sanitizeProviderMessage('x'.repeat(500))).toBe('[redacted]')
+    expect(sanitizeProviderMessage('word '.repeat(100)).length).toBeLessThanOrEqual(200)
   })
 })

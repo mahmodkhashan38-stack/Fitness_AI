@@ -16,28 +16,37 @@ export const STORAGE_UNAVAILABLE = () =>
 
 const UNAUTHENTICATED = () => new HttpError(401, 'UNAUTHENTICATED', 'Please log in to continue.')
 
-async function withStorage<T>(operation: () => Promise<T>): Promise<T> {
+export interface ImageDependencies {
+  store: ImageStore
+  logger: Logger
+  /** The request's id (X-Request-Id), so a failure in the logs can be matched to the browser's request. */
+  requestId?: string
+}
+
+/**
+ * Runs a storage call; if storage fails, logs why (ImageStorageError.failure: operation, category,
+ * Cloudinary status, safe code and sanitized message, duration) and answers with the generic 503.
+ * Nothing about Cloudinary reaches the client.
+ */
+async function withStorage<T>(kind: ProfileImageKind, { logger, requestId }: ImageDependencies, operation: () => Promise<T>): Promise<T> {
   try {
     return await operation()
   } catch (error) {
-    if (error instanceof ImageStorageError) throw STORAGE_UNAVAILABLE()
-    throw error
+    if (!(error instanceof ImageStorageError)) throw error
+    logger.error('Image storage request failed', { requestId, kind, ...error.failure })
+    throw STORAGE_UNAVAILABLE()
   }
 }
 
 /** Removing a replaced or deleted file must not fail the request: the database no longer points to it. */
-async function deleteQuietly(store: ImageStore, key: string, logger: Logger): Promise<void> {
+async function deleteQuietly(key: string, { store, logger, requestId }: ImageDependencies): Promise<void> {
   try {
     await store.delete(key)
   } catch (error) {
     // The key contains only the user id and a random part.
-    logger.warn('Could not delete a replaced profile image; it is orphaned in storage', { key, error })
+    const failure = error instanceof ImageStorageError ? error.failure : { error }
+    logger.warn('Could not delete a replaced profile image; it is orphaned in storage', { requestId, key, ...failure })
   }
-}
-
-export interface ImageDependencies {
-  store: ImageStore
-  logger: Logger
 }
 
 /**
@@ -51,26 +60,26 @@ export async function setProfileImage(
   kind: ProfileImageKind,
   input: Uint8Array,
   crop: CropFractions | undefined,
-  { store, logger }: ImageDependencies,
+  dependencies: ImageDependencies,
 ): Promise<PublicUser> {
   const output = await processProfileImage(kind, input, crop)
   const key = newImageKey(userId, kind)
-  await withStorage(() => store.put(key, output, 'image/webp'))
+  await withStorage(kind, dependencies, () => dependencies.store.put(key, output, 'image/webp'))
 
   let previous
   try {
     previous = await UserModel.findOneAndUpdate({ _id: userId }, { $set: { [kind]: { key, updatedAt: new Date() } } }, { returnDocument: 'before', runValidators: true }).lean()
   } catch (error) {
-    await deleteQuietly(store, key, logger)
+    await deleteQuietly(key, dependencies)
     throw error
   }
   if (!previous) {
     // The account was deleted meanwhile.
-    await deleteQuietly(store, key, logger)
+    await deleteQuietly(key, dependencies)
     throw UNAUTHENTICATED()
   }
   const replaced = previous[kind]?.key
-  if (replaced && replaced !== key) await deleteQuietly(store, replaced, logger)
+  if (replaced && replaced !== key) await deleteQuietly(replaced, dependencies)
   return toPublicUser({ ...previous, [kind]: { key, updatedAt: new Date() } }, onboardingCompleted)
 }
 
@@ -79,12 +88,12 @@ export async function removeProfileImage(
   userId: Types.ObjectId,
   onboardingCompleted: boolean,
   kind: ProfileImageKind,
-  { store, logger }: ImageDependencies,
+  dependencies: ImageDependencies,
 ): Promise<PublicUser> {
   const previous = await UserModel.findOneAndUpdate({ _id: userId }, { $unset: { [kind]: 1 } }, { returnDocument: 'before' }).lean()
   if (!previous) throw UNAUTHENTICATED()
   const removed = previous[kind]?.key
-  if (removed) await deleteQuietly(store, removed, logger)
+  if (removed) await deleteQuietly(removed, dependencies)
   return toPublicUser({ ...previous, [kind]: undefined }, onboardingCompleted)
 }
 
@@ -92,11 +101,11 @@ export async function removeProfileImage(
  * The signed-in user's own image. `version` must be the one in their current URL: an old URL
  * (a replaced or removed image) answers 404 rather than another image.
  */
-export async function readProfileImage(userId: Types.ObjectId, kind: ProfileImageKind, version: string, store: ImageStore): Promise<StoredImage> {
+export async function readProfileImage(userId: Types.ObjectId, kind: ProfileImageKind, version: string, dependencies: ImageDependencies): Promise<StoredImage> {
   const user = await UserModel.findById(userId).select({ [kind]: 1 }).lean()
   const ref = user?.[kind]
   if (!ref || imageVersion(ref.key) !== version) throw new HttpError(404, 'IMAGE_NOT_FOUND', 'This image no longer exists.')
-  const image = await withStorage(() => store.get(ref.key))
+  const image = await withStorage(kind, dependencies, () => dependencies.store.get(ref.key))
   if (!image) throw new HttpError(404, 'IMAGE_NOT_FOUND', 'This image no longer exists.')
   return image
 }

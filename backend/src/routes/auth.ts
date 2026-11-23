@@ -91,7 +91,8 @@ export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits,
   // Deletes the account and all its data (password required); signs out every device.
   router.delete('/users/me', auth, limiters.accountDeletion, async (req, res) => {
     const input = parseAccountDeletion(req.body)
-    await deleteAccount(authenticated(res), input, { store: imageStore, logger })
+    const requestId = typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined
+    await deleteAccount(authenticated(res), input, { store: imageStore, logger, requestId })
     clearSessionCookie(res, secureCookies)
     res.status(204).end()
   })

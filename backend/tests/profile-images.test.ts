@@ -191,7 +191,12 @@ async function upload(client: TestClient, kind: string, body: Uint8Array | null,
     body: body ?? undefined,
   })
   const text = await response.text()
-  return { status: response.status, body: (text ? JSON.parse(text) : undefined) as { user: PublicUser } & ErrorBody }
+  return {
+    status: response.status,
+    requestId: response.headers.get('x-request-id'),
+    retryAfter: response.headers.get('retry-after'),
+    body: (text ? JSON.parse(text) : undefined) as { user: PublicUser } & ErrorBody,
+  }
 }
 
 const bases = new WeakMap<TestClient, string>()
@@ -354,7 +359,52 @@ describe('storage failures', () => {
     expect(logLines.join('\n')).toMatch(/Could not delete a replaced profile image/)
   })
 
-  it('answers 503 when storage isn’t configured (development without R2)', async () => {
+  it('logs why an upload failed (request id, operation, status, category, duration) but tells the client only the generic message', async () => {
+    const client = await signUp()
+    memory.failNext('put', { category: 'credentials', httpStatus: 401, providerCode: 'invalid_signature', providerMessage: 'Invalid Signature [hex]', durationMs: 42 })
+    const failed = await upload(client, 'avatar', await image(600, 600))
+    expect(failed.status).toBe(503)
+    expect(failed.retryAfter).toBe('30')
+    expect(failed.body).toEqual({
+      error: { code: 'IMAGE_STORAGE_UNAVAILABLE', message: 'Photos can’t be saved or loaded right now. Please try again in a moment.', requestId: failed.requestId },
+    })
+
+    const entries = logLines.map((line) => JSON.parse(line) as { message: string; fields?: Record<string, unknown> })
+    expect(entries).toEqual([
+      {
+        message: 'Image storage request failed',
+        fields: {
+          requestId: failed.requestId,
+          kind: 'avatar',
+          operation: 'upload',
+          category: 'credentials',
+          httpStatus: 401,
+          providerCode: 'invalid_signature',
+          providerMessage: 'Invalid Signature [hex]',
+          durationMs: 42,
+        },
+      },
+    ])
+    expect(failed.requestId).toMatch(/^[\w-]{8,}$/)
+  })
+
+  it('logs read failures and failed clean-ups the same way', async () => {
+    const client = await signUp()
+    const url = (await upload(client, 'avatar', await image(600, 600))).body.user.avatarUrl!
+    memory.failNext('get', { category: 'timeout', durationMs: 15000 })
+    expect((await fetchImage(client, url)).status).toBe(503)
+    memory.failNext('delete', { category: 'server_error', httpStatus: 500, durationMs: 7 })
+    expect((await client.delete('/api/users/me/images/avatar')).status).toBe(200)
+    const entries = logLines.map((line) => JSON.parse(line) as { message: string; fields: Record<string, unknown> })
+    expect(entries[0]).toMatchObject({ message: 'Image storage request failed', fields: { kind: 'avatar', operation: 'read', category: 'timeout', durationMs: 15000 } })
+    expect(entries[1]).toMatchObject({
+      message: 'Could not delete a replaced profile image; it is orphaned in storage',
+      fields: { operation: 'delete', category: 'server_error', httpStatus: 500, key: expect.stringMatching(/^users\/[0-9a-f]{24}\/avatar-/) },
+    })
+    expect(entries[0]!.fields.requestId).toEqual(expect.any(String))
+  })
+
+  it('answers 503 when storage isn’t configured (development without Cloudinary)', async () => {
     const client = await signUp(unconfigured)
     bases.set(client, unconfigured.url)
     const response = await upload(client, 'avatar', await image(600, 600))

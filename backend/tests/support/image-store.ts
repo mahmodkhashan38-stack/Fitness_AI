@@ -1,4 +1,4 @@
-import { ImageStorageError, type ImageStore, type StoredImage } from '../../src/images/storage.js'
+import { ImageStorageError, type ImageStore, type StorageFailure, type StorageOperation, type StoredImage } from '../../src/images/storage.js'
 
 /**
  * In-memory ImageStore for tests only (production uses Cloudinary). `failNext` makes the next call of an
@@ -6,9 +6,14 @@ import { ImageStorageError, type ImageStore, type StoredImage } from '../../src/
  */
 export function createMemoryImageStore() {
   const objects = new Map<string, StoredImage>()
-  const failures = new Set<'put' | 'get' | 'delete' | 'deletePrefix'>()
-  const check = (operation: 'put' | 'get' | 'delete' | 'deletePrefix') => {
-    if (failures.delete(operation)) throw new ImageStorageError(operation)
+  type Method = 'put' | 'get' | 'delete' | 'deletePrefix'
+  const operations: Record<Method, StorageOperation> = { put: 'upload', get: 'read', delete: 'delete', deletePrefix: 'delete-prefix' }
+  const failures = new Map<Method, Omit<StorageFailure, 'operation'>>()
+  const check = (method: Method) => {
+    const failure = failures.get(method)
+    if (!failure) return
+    failures.delete(method)
+    throw new ImageStorageError({ operation: operations[method], ...failure })
   }
   const store: ImageStore = {
     async put(key, body, contentType) {
@@ -35,5 +40,11 @@ export function createMemoryImageStore() {
       return deleted
     },
   }
-  return { store, objects, failNext: (operation: 'put' | 'get' | 'delete' | 'deletePrefix') => failures.add(operation) }
+  return {
+    store,
+    objects,
+    /** The next call of `method` fails as described (default: no connection). */
+    failNext: (method: Method, failure: Omit<StorageFailure, 'operation'> = { category: 'network', networkCode: 'ECONNREFUSED', durationMs: 3 }) =>
+      failures.set(method, failure),
+  }
 }

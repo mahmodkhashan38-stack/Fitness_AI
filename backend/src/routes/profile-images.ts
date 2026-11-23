@@ -1,4 +1,4 @@
-import express, { Router, type RequestHandler } from 'express'
+import express, { Router, type RequestHandler, type Response } from 'express'
 import type { DatabaseStatus } from '../database/connection.js'
 import { ACCEPTED_IMAGE_TYPES, IMAGE_MAX_BYTES, MESSAGES, parseCrop, PROFILE_IMAGE_KINDS, type ProfileImageKind } from '../images/processing.js'
 import type { ImageStore } from '../images/storage.js'
@@ -20,6 +20,8 @@ export interface ProfileImagesRouterOptions {
   logger: Logger
   uploadLimit: RateLimitOptions
 }
+
+const requestIdOf = (res: Response): string | undefined => (typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined)
 
 const invalidImage = (message: string, status = 400, code = 'INVALID_IMAGE') => new HttpError(status, code, message, { fields: { image: message } })
 
@@ -56,6 +58,8 @@ export function createProfileImagesRouter({ secureCookies, getDatabaseStatus, st
   const router = Router()
   const path = '/users/me/images/:kind'
   const requireStore: RequestHandler = (_req, _res, next) => next(store ? undefined : STORAGE_UNAVAILABLE())
+  // requireStore has run, so the store exists here.
+  const dependencies = (res: Response) => ({ store: store!, logger, requestId: requestIdOf(res) })
   router.use('/users/me/images', requireDatabase(getDatabaseStatus), requireAuth(secureCookies), requireStore)
   // Unknown kinds answer 404 before any body is read.
   router.param('kind', (_req, _res, next, value: unknown) => {
@@ -69,13 +73,13 @@ export function createProfileImagesRouter({ secureCookies, getDatabaseStatus, st
     const body: unknown = req.body
     if (!(body instanceof Buffer) || body.length === 0) throw invalidImage(MESSAGES.type)
     const auth = authenticated(res)
-    res.json({ user: await setProfileImage(auth.userId, auth.user.onboardingCompleted, kind, body, crop, { store: store!, logger }) })
+    res.json({ user: await setProfileImage(auth.userId, auth.user.onboardingCompleted, kind, body, crop, dependencies(res)) })
   })
 
   router.get(path, async (req, res) => {
     const kind = readKind(req.params.kind)
     const version = typeof req.query.v === 'string' ? req.query.v : ''
-    const image = await readProfileImage(authenticated(res).userId, kind, version, store!)
+    const image = await readProfileImage(authenticated(res).userId, kind, version, dependencies(res))
     // The URL changes with every upload, so the browser may keep this one; `private`: never in shared caches.
     res.set('Cache-Control', 'private, max-age=31536000, immutable')
     res.set('Content-Disposition', 'inline')
@@ -85,7 +89,7 @@ export function createProfileImagesRouter({ secureCookies, getDatabaseStatus, st
   router.delete(path, async (req, res) => {
     const kind = readKind(req.params.kind)
     const auth = authenticated(res)
-    res.json({ user: await removeProfileImage(auth.userId, auth.user.onboardingCompleted, kind, { store: store!, logger }) })
+    res.json({ user: await removeProfileImage(auth.userId, auth.user.onboardingCompleted, kind, dependencies(res)) })
   })
 
   return router

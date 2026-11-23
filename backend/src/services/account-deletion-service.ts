@@ -1,7 +1,7 @@
 import mongoose from 'mongoose'
 import { verifyPassword } from '../auth/password.js'
 import { hasLoneSurrogate, type AccountDeletionInput } from '../auth/validation.js'
-import type { ImageStore } from '../images/storage.js'
+import { ImageStorageError, type ImageStore } from '../images/storage.js'
 import { FitnessProfileModel } from '../models/fitness-profile.js'
 import { SessionModel } from '../models/session.js'
 import { UserModel } from '../models/user.js'
@@ -23,7 +23,7 @@ const WRONG_PASSWORD = () =>
 export async function deleteAccount(
   auth: AuthenticatedSession,
   input: AccountDeletionInput,
-  { store, logger }: { store: ImageStore | undefined; logger: Logger },
+  { store, logger, requestId }: { store: ImageStore | undefined; logger: Logger; requestId?: string },
 ): Promise<void> {
   const user = await UserModel.findById(auth.userId).select('+passwordHash')
   if (!user) throw new HttpError(401, 'UNAUTHENTICATED', 'Please log in to continue.')
@@ -45,6 +45,7 @@ export async function deleteAccount(
   try {
     await store.deletePrefix(userImagePrefix(userId))
   } catch (error) {
-    logger.error('Account deleted, but its profile images could not be removed from storage', { prefix: userImagePrefix(userId), error })
+    const failure = error instanceof ImageStorageError ? error.failure : { error }
+    logger.error('Account deleted, but its profile images could not be removed from storage', { requestId, prefix: userImagePrefix(userId), ...failure })
   }
 }
