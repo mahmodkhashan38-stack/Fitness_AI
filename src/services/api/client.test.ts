@@ -429,3 +429,29 @@ describe('Retry-After on HTTP errors', () => {
     expect((error as ApiError).message).not.toContain('Retry')
   })
 })
+
+describe('apiClient – HTTP error observer (wakes a sleeping API host)', () => {
+  it('reports every HTTP error to onHttpError before throwing it; other failures are not reported', async () => {
+    const onHttpError = vi.fn()
+    const { fetch } = mockFetch(() => json({ error: { code: 'UPSTREAM_UNAVAILABLE' } }, { status: 503 }))
+    const client = createApiClient({ baseUrl: BASE, fetch, onHttpError })
+    const error = await captureError(client.get('/auth/me'))
+    expect(onHttpError).toHaveBeenCalledExactlyOnceWith(error)
+
+    const offline = createApiClient({ baseUrl: BASE, fetch: async () => Promise.reject(new TypeError('Load failed')), onHttpError })
+    await captureError(offline.get('/auth/me'))
+    expect(onHttpError).toHaveBeenCalledTimes(1)
+  })
+
+  it('an observer that throws never changes the error the caller gets', async () => {
+    const { fetch } = mockFetch(() => json({ error: { code: 'X' } }, { status: 500 }))
+    const client = createApiClient({
+      baseUrl: BASE,
+      fetch,
+      onHttpError: () => {
+        throw new Error('observer bug')
+      },
+    })
+    expect(await captureError(client.get('/x'))).toMatchObject({ kind: 'http', status: 500 })
+  })
+})

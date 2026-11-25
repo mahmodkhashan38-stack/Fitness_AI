@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AuthProvider from '@/app/providers/AuthProvider'
 import { RETRY_DELAYS_MS, SLOW_THRESHOLD_MS } from '@/constants/auth'
 import { useAuth, type AuthContextValue } from '@/hooks/useAuth'
+import { resetWakeThrottle } from '@/services/api/wake'
 import { TEST_PROFILE_INPUT } from '@/test/fitness-profile'
 
 const user = { id: 'u1', email: 'alex@example.com', name: 'Alex', createdAt: '2026-11-20T10:00:00.000Z', onboardingCompleted: true }
@@ -260,7 +261,7 @@ describe('AuthProvider', () => {
       await settle()
       expect(status()).toBe('unavailable:-:fast')
       expect(latest.current!.user).toBeNull()
-      expect(latest.current!.unavailable).toEqual({ reason: 'rate-limited', notBefore: expect.any(Number) })
+      expect(latest.current!.unavailable).toEqual({ reason: 'rate-limited', notBefore: expect.any(Number), nextCheckAt: expect.any(Number), since: expect.any(Number) })
     })
 
     it('an HTML 429 (edge challenge passed through by an older Worker) is also only "unavailable"', async () => {
@@ -268,7 +269,7 @@ describe('AuthProvider', () => {
       renderProvider()
       await settle()
       expect(status()).toBe('unavailable:-:fast')
-      expect(latest.current!.unavailable).toEqual({ reason: 'rate-limited', notBefore: null })
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'rate-limited', notBefore: null })
     })
 
     it('a signed-in user is not logged out by a 429 or 503 re-check, but the session is no longer exposed until verified', async () => {
@@ -283,7 +284,7 @@ describe('AuthProvider', () => {
       await settle()
       expect(status()).toBe('unavailable:-:fast')
       expect(latest.current!.user).toBeNull()
-      expect(latest.current!.unavailable).toEqual({ reason: 'unreachable', notBefore: expect.any(Number) })
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'starting', notBefore: expect.any(Number) })
       // No logout request was made; the session cookie is untouched.
       expect(fetchMock.mock.calls.every(([, init]) => (init as RequestInit | undefined)?.method !== 'POST')).toBe(true)
 
@@ -301,6 +302,8 @@ describe('AuthProvider', () => {
 
       await act(async () => {
         window.dispatchEvent(new Event('online'))
+        window.dispatchEvent(new Event('focus'))
+        window.dispatchEvent(new Event('pageshow'))
         document.dispatchEvent(new Event('visibilitychange'))
         await vi.advanceTimersByTimeAsync(59_000)
       })
@@ -361,5 +364,231 @@ describe('AuthProvider', () => {
       })
       expect(status()).toBe('unauthenticated:-:fast')
     })
+  })
+
+  describe('recovery: cold starts, outages and network changes (iOS PWA)', () => {
+    /** What the Worker answers while Render serves its "waking up" page instead of the API. */
+    const waking = () =>
+      Response.json({ error: { code: 'UPSTREAM_UNAVAILABLE', message: 'x' } }, { status: 503, headers: { 'Retry-After': '30' } })
+    const offline = () => Promise.reject(new TypeError('Load failed'))
+    /** A request that never answers until it is aborted (iOS froze it in the background). */
+    const hanging = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    const setVisibility = (value: 'visible' | 'hidden') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    afterEach(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    })
+    const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
+
+    it('cold start: reports "starting" while the server wakes and signs in by itself once it answers', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementationOnce(async () => waking()).mockImplementationOnce(async () => waking()).mockImplementation(async () => ok())
+      renderProvider()
+      await settle()
+      expect(status()).toBe('unavailable:-:fast')
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'starting' })
+      expect(latest.current!.user).toBeNull()
+      const since = latest.current!.unavailable!.since
+
+      await advance(30_000)
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'starting', since }) // the same outage
+      await advance(30_000)
+      expect(status()).toBe('authenticated:alex@example.com:fast')
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('Try again works during a cold start without waiting for the Worker\'s Retry-After', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementationOnce(async () => waking()).mockImplementation(async () => ok())
+      renderProvider()
+      await settle()
+      expect(latest.current!.checking).toBe(false)
+
+      await advance(5_000)
+      act(() => auth.retry())
+      expect(latest.current!.checking).toBe(true)
+      await settle()
+      expect(status()).toBe('authenticated:alex@example.com:fast')
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('Try again never runs two checks at once and keeps a short gap between checks', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(async () => waking())
+      renderProvider()
+      await settle()
+      act(() => {
+        auth.retry()
+        auth.retry()
+        auth.retry()
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(1) // still within the minimum gap
+      await advance(2_000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      await advance(1_000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it('Try again respects the API\'s own rate limit (429 Retry-After)', async () => {
+      vi.useFakeTimers()
+      fetchMock
+        .mockImplementationOnce(async () => Response.json({ error: { code: 'RATE_LIMITED' } }, { status: 429, headers: { 'Retry-After': '60' } }))
+        .mockImplementation(async () => ok())
+      renderProvider()
+      await settle()
+      act(() => auth.retry())
+      await advance(10_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      await advance(50_000)
+      expect(status()).toBe('authenticated:alex@example.com:fast')
+    })
+
+    it('a temporary outage never grants access and never logs out: a later 401 still signs out', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementationOnce(async () => ok())
+      renderProvider()
+      await settle()
+      fetchMock.mockImplementationOnce(async () => waking()).mockImplementationOnce(offline).mockImplementation(async () => unauthenticated())
+      act(() => auth.refresh())
+      await settle()
+      expect(latest.current!.user).toBeNull()
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'starting' })
+      act(() => auth.retry())
+      await advance(2_000)
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'network' })
+      expect(latest.current!.user).toBeNull()
+      act(() => auth.retry())
+      await advance(2_000)
+      expect(status()).toBe('unauthenticated:-:fast')
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false)
+    })
+
+    it('network recovery: switching networks (online) re-checks at once, even right after a failure', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementationOnce(offline).mockImplementation(async () => ok())
+      renderProvider()
+      await settle()
+      expect(latest.current!.unavailable).toMatchObject({ reason: 'network', notBefore: null })
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(status()).toBe('authenticated:alex@example.com:fast')
+    })
+
+    it('returning to the foreground (pageshow, focus, visibilitychange) re-checks once, not once per event', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(offline)
+      renderProvider()
+      await settle()
+      await advance(RETRY_DELAYS_MS[0]) // second automatic check
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      await advance(3_000)
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'))
+        window.dispatchEvent(new Event('focus'))
+        setVisibility('visible')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('makes no automatic checks in the background and catches up when the app returns', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(offline)
+      renderProvider()
+      await settle()
+      act(() => setVisibility('hidden'))
+      await advance(10 * 60_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      fetchMock.mockImplementation(async () => ok())
+      await act(async () => {
+        setVisibility('visible')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(status()).toBe('authenticated:alex@example.com:fast')
+    })
+
+    it('a check frozen in the background is restarted on resume instead of waiting for its timeout', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementationOnce(hanging).mockImplementation(async () => ok())
+      renderProvider()
+      await advance(5_000)
+      act(() => setVisibility('visible')) // too early to call it stuck
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(status()).toBe('loading:-:slow')
+
+      await advance(5_000)
+      await act(async () => {
+        setVisibility('visible')
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect((fetchMock.mock.calls[0]![1] as RequestInit).signal!.aborted).toBe(true)
+      expect(status()).toBe('authenticated:alex@example.com:fast')
+    })
+
+    it('never stops trying while the app is open: checks continue every 30 seconds at most', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(async () => waking())
+      renderProvider()
+      await settle()
+      for (let i = 0; i < 20; i++) await advance(30_000)
+      // 1 initial check, then one per 30 s (the Worker's Retry-After): bounded, but never stuck.
+      expect(fetchMock.mock.calls.length).toBe(21)
+      expect(status()).toBe('unavailable:-:fast')
+    })
+  })
+})
+
+describe('AuthProvider: waking a sleeping API host', () => {
+  const WAKE_URL = 'https://api-host.example/api/health'
+  const waking = () =>
+    Response.json({ error: { code: 'UPSTREAM_UNAVAILABLE', message: 'x' } }, { status: 503, headers: { 'Retry-After': '10' } })
+  const wakeCalls = () => fetchMock.mock.calls.filter(([url]) => url === WAKE_URL)
+
+  beforeEach(() => {
+    resetWakeThrottle()
+    vi.stubEnv('VITE_API_WAKE_URL', WAKE_URL)
+  })
+
+  it('cold start: asks the API host directly to wake up (once per 30 s), never with credentials, and recovers', async () => {
+    vi.useFakeTimers()
+    let awake = false
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === WAKE_URL) {
+        awake = true
+        return new Response(null)
+      }
+      return awake ? ok() : waking()
+    })
+    renderProvider()
+    await settle()
+    expect(wakeCalls()).toHaveLength(1)
+    expect(wakeCalls()[0]![1]).toEqual({ mode: 'no-cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+    await act(async () => vi.advanceTimersByTimeAsync(10_000))
+    expect(status()).toBe('authenticated:alex@example.com:fast')
+    expect(wakeCalls()).toHaveLength(1)
+  })
+
+  it('does not ping the API host for other failures (offline, 429, API errors)', async () => {
+    vi.useFakeTimers()
+    fetchMock
+      .mockImplementationOnce(async () => Promise.reject(new TypeError('Load failed')))
+      .mockImplementationOnce(async () => Response.json({ error: { code: 'RATE_LIMITED' } }, { status: 429, headers: { 'Retry-After': '5' } }))
+      .mockImplementationOnce(async () => unavailable())
+      .mockImplementation(async () => ok())
+    renderProvider()
+    await settle()
+    for (let i = 0; i < 4; i++) await act(async () => vi.advanceTimersByTimeAsync(10_000))
+    expect(status()).toBe('authenticated:alex@example.com:fast')
+    expect(wakeCalls()).toHaveLength(0)
   })
 })

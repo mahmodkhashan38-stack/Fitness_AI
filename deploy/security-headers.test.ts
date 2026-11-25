@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { apiOriginFrom, buildContentSecurityPolicy, buildHeadersFile, inlineScriptHashes } from './security-headers.ts'
+import { apiOriginFrom, buildContentSecurityPolicy, buildHeadersFile, inlineScriptHashes, wakeOriginFrom } from './security-headers.ts'
 
 const sha = (text: string) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`
 
@@ -74,6 +74,19 @@ describe('buildContentSecurityPolicy', () => {
   it('allows connections only to the site and the API origin', () => {
     expect(directive('connect-src')).toBe("connect-src 'self' https://api.example.com")
     expect(buildContentSecurityPolicy({ apiOrigin: null, scriptHashes: [] })).toContain("connect-src 'self';")
+  })
+
+  it('also allows the API host\'s wake URL origin (VITE_API_WAKE_URL), once, and only over https', () => {
+    expect(buildContentSecurityPolicy({ apiOrigin: null, wakeOrigin: 'https://api-host.onrender.com', scriptHashes: [] })).toContain(
+      "connect-src 'self' https://api-host.onrender.com;",
+    )
+    expect(
+      buildContentSecurityPolicy({ apiOrigin: 'https://api-host.onrender.com', wakeOrigin: 'https://api-host.onrender.com', scriptHashes: [] }),
+    ).toContain("connect-src 'self' https://api-host.onrender.com;")
+    expect(wakeOriginFrom('https://api-host.onrender.com/api/health')).toBe('https://api-host.onrender.com')
+    expect(wakeOriginFrom(undefined)).toBeNull()
+    expect(wakeOriginFrom('  ')).toBeNull()
+    expect(() => wakeOriginFrom('http://api-host.onrender.com/api/health')).toThrow(/https/)
   })
 
   it('blocks framing, plugins and foreign base/form targets', () => {

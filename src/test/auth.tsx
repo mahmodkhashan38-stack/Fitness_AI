@@ -20,6 +20,7 @@ export function createAuthValue(overrides: Partial<AuthContextValue> = {}): Auth
     status,
     user: status === 'authenticated' ? TEST_USER : null,
     slow: false,
+    checking: false,
     accountDeleted: false,
     login: vi.fn(async () => TEST_USER),
     register: vi.fn(async () => TEST_USER),
@@ -31,6 +32,7 @@ export function createAuthValue(overrides: Partial<AuthContextValue> = {}): Auth
     showUpdatedUser: vi.fn(),
     deleteAccount: vi.fn(async () => {}),
     refresh: vi.fn(),
+    retry: vi.fn(),
     ...overrides,
   }
 }

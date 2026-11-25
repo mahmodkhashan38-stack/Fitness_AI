@@ -1,3 +1,5 @@
+import type { ApiError } from '@/services/api/errors'
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** A single query value. `null`/`undefined` are omitted; arrays repeat the key (`?tag=a&tag=b`). */
@@ -42,6 +44,8 @@ export interface ApiClientOptions {
   timeoutMs?: number
   /** Injected for tests; defaults to the global `fetch`. */
   fetch?: FetchFunction
+  /** Called with every HTTP error response before it is thrown (must not throw). */
+  onHttpError?: (error: ApiError) => void
 }
 
 export interface ApiClient {

@@ -219,14 +219,20 @@ describe('upstream responses that are not from the API (FIT-11 hotfix)', () => {
       headers: { 'Content-Type': 'text/html; charset=UTF-8', 'Set-Cookie': '__cf_bm=abc; Domain=onrender.com; Path=/', 'CF-Ray': 'a5dec00d4d321d8c-FRA', ...headers },
     })
 
-  it.each([429, 403, 503, 502])('turns an HTML %i (e.g. a Cloudflare challenge) into JSON 503 UPSTREAM_UNAVAILABLE', async (status) => {
-    mockUpstream(challenge(status))
+  it.each([
+    [429, {}, 'edge_challenge', '30'],
+    [403, {}, 'edge_challenge', '30'],
+    [503, { 'cf-mitigated': 'challenge' }, 'edge_challenge', '30'],
+    [503, {}, 'not_serving', '10'],
+    [502, {}, 'not_serving', '10'],
+  ] as const)('turns an HTML %i %j into JSON 503 UPSTREAM_UNAVAILABLE (%s, Retry-After %s)', async (status, headers, kind, retryAfter) => {
+    mockUpstream(challenge(status, headers))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const response = await worker.fetch(new Request('https://app.example/api/auth/me'), env)
     expect(response.status).toBe(503)
     expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8')
     expect(response.headers.get('cache-control')).toBe('no-store')
-    expect(response.headers.get('retry-after')).toBe('30')
+    expect(response.headers.get('retry-after')).toBe(retryAfter)
     expect(await response.json()).toEqual({
       error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Fitness AI is temporarily unavailable. Please try again in a moment.' },
     })
@@ -234,7 +240,9 @@ describe('upstream responses that are not from the API (FIT-11 hotfix)', () => {
     expect(response.headers.get('set-cookie')).toBeNull()
     expect(JSON.parse(warn.mock.calls[0]![0] as string)).toEqual({
       event: 'upstream_non_api_error',
+      kind,
       status,
+      cfMitigated: (headers as Record<string, string>)['cf-mitigated'] ?? null,
       cfRay: 'a5dec00d4d321d8c-FRA',
       path: '/api/auth/me',
     })
@@ -245,8 +253,8 @@ describe('upstream responses that are not from the API (FIT-11 hotfix)', () => {
     ['120', '120'],
     ['0', '1'],
     ['99999', '300'],
-    ['Wed, 21 Oct 2026 07:28:00 GMT', '30'],
-    ['soon', '30'],
+    ['Wed, 21 Oct 2026 07:28:00 GMT', '10'],
+    ['soon', '10'],
   ])('keeps a sensible upstream Retry-After (%s → %s)', async (value, expected) => {
     mockUpstream(challenge(503, { 'Retry-After': value }))
     vi.spyOn(console, 'warn').mockImplementation(() => {})

@@ -9,6 +9,16 @@ export interface ErrorFallbackProps {
   /** Called by the primary "Try again" button. Omit when retrying can't help. */
   onRetry?: () => void
   retryLabel?: string
+  /** Shows the retry button as busy (spinner, clicks blocked) with `retryingLabel`. */
+  retrying?: boolean
+  retryingLabel?: string
+  /** Keeps the retry button visible but unavailable (e.g. while a server-requested wait runs). */
+  retryDisabled?: boolean
+  /**
+   * A short, frequently changing status line under the description (e.g. a countdown). It is
+   * excluded from the alert's announcements so screen readers aren't interrupted every second.
+   */
+  status?: ReactNode
   /** Extra actions, e.g. a link back to the Dashboard. */
   secondaryAction?: ReactNode
   /** `page` fills the viewport; `section` sits inside existing layout. */
@@ -37,6 +47,10 @@ function ErrorFallback({
   description = 'An unexpected problem stopped this from loading. You can try again.',
   onRetry,
   retryLabel = 'Try again',
+  retrying = false,
+  retryingLabel,
+  retryDisabled = false,
+  status,
   secondaryAction,
   variant = 'section',
   focusOnMount = false,
@@ -75,11 +89,22 @@ function ErrorFallback({
           {title}
         </Heading>
         <p className="text-body-sm text-foreground-muted">{description}</p>
+        {status && (
+          <p aria-live="off" className="text-caption text-foreground-muted">
+            {status}
+          </p>
+        )}
       </div>
       {(onRetry || secondaryAction) && (
         <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
           {onRetry && (
-            <Button onClick={onRetry} leftIcon={<RotateCcw aria-hidden="true" />}>
+            <Button
+              onClick={onRetry}
+              loading={retrying}
+              loadingText={retryingLabel}
+              disabled={retryDisabled}
+              leftIcon={<RotateCcw aria-hidden="true" />}
+            >
               {retryLabel}
             </Button>
           )}

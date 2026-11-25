@@ -11,12 +11,14 @@ import { describeProfile } from '@/utils/fitness-profile'
 /**
  * Full-width banner: the user's own cover image once uploaded, otherwise (or if it fails to load)
  * a default cover made only from theme tokens. Decorative either way: the edit control sits outside.
+ * Always 3:1, the shape of the cover crop (PROFILE_IMAGE_SPECS.cover), so every screen shows exactly
+ * the area the user chose.
  */
 export function ProfileHero({ imageSrc }: { imageSrc?: string | null }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const showImage = Boolean(imageSrc) && failedSrc !== imageSrc
   return (
-    <div className="relative h-36 overflow-hidden sm:h-48 lg:h-56" aria-hidden="true" data-testid="profile-hero">
+    <div className="relative aspect-[3/1] w-full overflow-hidden" aria-hidden="true" data-testid="profile-hero">
       {showImage ? (
         <img src={imageSrc ?? undefined} alt="" className="size-full object-cover" decoding="async" onError={() => setFailedSrc(imageSrc ?? null)} />
       ) : (

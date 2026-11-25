@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GuestOnly, OnboardingOnly, RequireAuth, RequireOnboarding } from '@/app/auth/AuthGate'
-import type { AuthContextValue } from '@/hooks/useAuth'
+import type { AuthContextValue, SessionUnavailability } from '@/hooks/useAuth'
 import { createAuthValue, TEST_USER, TestAuthProvider } from '@/test/auth'
 
 function renderAt(path: string, auth: AuthContextValue) {
@@ -28,6 +28,14 @@ function renderAt(path: string, auth: AuthContextValue) {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+const outage = (overrides: Partial<SessionUnavailability> = {}): SessionUnavailability => ({
+  reason: 'network',
+  notBefore: null,
+  nextCheckAt: Date.now() + 2_000,
+  since: Date.now(),
+  ...overrides,
+})
 
 describe('RequireAuth', () => {
   it('renders protected pages for signed-in users', () => {
@@ -65,13 +73,13 @@ describe('RequireAuth', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Can’t reach Fitness AI' })).toBeTruthy()
     expect(router.state.location.pathname).toBe('/workouts')
     act(() => screen.getByRole('button', { name: 'Try again' }).click())
-    expect(auth.refresh).toHaveBeenCalledTimes(1)
+    expect(auth.retry).toHaveBeenCalledTimes(1)
   })
 
-  it('when rate limited: explains it, shows no account data, and offers Try again only after Retry-After', async () => {
+  it('when rate limited: explains it, shows no account data, and enables Try again only after Retry-After', async () => {
     vi.useFakeTimers()
     try {
-      const auth = createAuthValue({ status: 'unavailable', unavailable: { reason: 'rate-limited', notBefore: Date.now() + 30_000 } })
+      const auth = createAuthValue({ status: 'unavailable', unavailable: outage({ reason: 'rate-limited', notBefore: Date.now() + 30_000 }) })
       const router = renderAt('/workouts', auth)
       expect(screen.getByRole('heading', { level: 1, name: 'Fitness AI is busy' })).toBeTruthy()
       expect(screen.getByText(/You haven’t been logged out/)).toBeTruthy()
@@ -79,11 +87,14 @@ describe('RequireAuth', () => {
       expect(screen.queryByText(TEST_USER.email)).toBeNull()
       expect(screen.queryByText(TEST_USER.name)).toBeNull()
       expect(router.state.location.pathname).toBe('/workouts')
-      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+      const button = screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      expect(screen.getByText('You can try again in 30 seconds.')).toBeTruthy()
 
-      await act(async () => vi.advanceTimersByTimeAsync(30_100))
-      act(() => screen.getByRole('button', { name: 'Try again' }).click())
-      expect(auth.refresh).toHaveBeenCalledTimes(1)
+      await act(async () => vi.advanceTimersByTimeAsync(30_000))
+      expect(button.disabled).toBe(false)
+      act(() => button.click())
+      expect(auth.retry).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
     }
@@ -94,6 +105,49 @@ describe('RequireAuth', () => {
     renderAt('/workouts', createAuthValue({ status: 'unavailable' }))
     expect(screen.getByRole('heading', { level: 1, name: 'You’re offline' })).toBeTruthy()
     expect(screen.getByText(/reconnect automatically/)).toBeTruthy()
+  })
+})
+
+describe('RequireAuth: connection status while the session can\'t be verified', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 }).textContent
+
+  it('cold start: says the server is waking up, and Try again is available right away', () => {
+    const auth = createAuthValue({ status: 'unavailable', unavailable: outage({ reason: 'starting', notBefore: Date.now() + 30_000, nextCheckAt: Date.now() + 30_000 }) })
+    renderAt('/workouts', auth)
+    expect(heading()).toBe('Waking up Fitness AI…')
+    expect(screen.getByText('Next automatic check in 30 seconds.')).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    act(() => button.click())
+    expect(auth.retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('says when a wake-up takes longer than usual', () => {
+    renderAt('/workouts', createAuthValue({ status: 'unavailable', unavailable: outage({ reason: 'starting', since: Date.now() - 4 * 60_000 }) }))
+    expect(heading()).toBe('Fitness AI is taking longer than usual')
+  })
+
+  it('shows a check in progress on the button instead of a second Try again', () => {
+    renderAt('/workouts', createAuthValue({ status: 'unavailable', checking: true, unavailable: outage({ reason: 'network' }) }))
+    const button = screen.getByRole('button', { name: /Checking/ })
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(screen.getByText('Checking now…')).toBeTruthy()
+  })
+
+  it.each([
+    ['network', 'Can’t reach Fitness AI'],
+    ['timeout', 'Fitness AI is taking too long to respond'],
+    ['server-error', 'Fitness AI is having a problem'],
+  ] as const)('%s: "%s", without logging out', (reason, title) => {
+    renderAt('/workouts', createAuthValue({ status: 'unavailable', unavailable: outage({ reason }) }))
+    expect(heading()).toBe(title)
+    expect(screen.getByText(/You haven’t been logged out/)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Workouts' })).toBeNull()
+  })
+
+  it('the per-second countdown is not announced by screen readers', () => {
+    renderAt('/workouts', createAuthValue({ status: 'unavailable', unavailable: outage({ reason: 'starting', nextCheckAt: Date.now() + 9_000 }) }))
+    expect(screen.getByText(/Next automatic check in/).getAttribute('aria-live')).toBe('off')
   })
 })
 

@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '@/services/api/config'
 import { ApiError } from '@/services/api/errors'
+import { isUpstreamUnavailable, wakeApiHost } from '@/services/api/wake'
 import type {
   ApiClient,
   ApiClientOptions,
@@ -163,7 +164,7 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
 
       if (!response.ok) {
         const statusText = response.statusText ? ` ${response.statusText}` : ''
-        throw new ApiError({
+        const httpError = new ApiError({
           kind: 'http',
           method,
           path,
@@ -172,6 +173,12 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
           retryAfterSeconds: parseRetryAfter(response.headers.get('Retry-After')),
           message: `${describe(method, path)} failed with HTTP ${response.status}${statusText}.`,
         })
+        try {
+          clientOptions.onHttpError?.(httpError)
+        } catch {
+          // An observer must never change the outcome of the request.
+        }
+        throw httpError
       }
 
       let data: unknown = undefined
@@ -236,4 +243,10 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
  * VITE_API_BASE_URL on each request; if it is missing, requests reject with
  * `kind: 'config'` and the rest of the app keeps working.
  */
-export const apiClient: ApiClient = createApiClient({ baseUrl: getApiBaseUrl })
+export const apiClient: ApiClient = createApiClient({
+  baseUrl: getApiBaseUrl,
+  // The Worker couldn't reach a sleeping API: nudge the API host awake (see services/api/wake).
+  onHttpError: (error) => {
+    if (isUpstreamUnavailable(error)) wakeApiHost()
+  },
+})

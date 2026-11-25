@@ -32,7 +32,24 @@ export function inlineScriptHashes(html: string): string[] {
   return hashes
 }
 
-export function buildContentSecurityPolicy({ apiOrigin, scriptHashes }: { apiOrigin: string | null; scriptHashes: readonly string[] }): string {
+/** Origin of the API host's wake URL (VITE_API_WAKE_URL, see src/services/api/wake.ts); null when unset. */
+export function wakeOriginFrom(wakeUrl: string | undefined): string | null {
+  const value = wakeUrl?.trim()
+  if (!value) return null
+  const url = new URL(value)
+  if (url.protocol !== 'https:') throw new Error(`VITE_API_WAKE_URL must use https (got ${url.protocol})`)
+  return url.origin
+}
+
+export function buildContentSecurityPolicy({
+  apiOrigin,
+  wakeOrigin = null,
+  scriptHashes,
+}: {
+  apiOrigin: string | null
+  wakeOrigin?: string | null
+  scriptHashes: readonly string[]
+}): string {
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
     'script-src': ["'self'", ...scriptHashes],
@@ -41,7 +58,7 @@ export function buildContentSecurityPolicy({ apiOrigin, scriptHashes }: { apiOri
     // blob: previews a photo chosen for upload (an object URL of the user's own file) before it is cropped.
     'img-src': ["'self'", 'data:', 'blob:'],
     'font-src': ["'self'"],
-    'connect-src': ["'self'", ...(apiOrigin ? [apiOrigin] : [])],
+    'connect-src': ["'self'", ...new Set([apiOrigin, wakeOrigin].filter((origin): origin is string => origin !== null))],
     'manifest-src': ["'self'"],
     'worker-src': ["'self'"],
     'object-src': ["'none'"],
@@ -81,7 +98,7 @@ export function buildHeadersFile(csp: string): string {
 }
 
 /** Vite plugin: writes `_headers` next to the built index.html (production builds only). */
-export function securityHeaders({ apiBaseUrl }: { apiBaseUrl: string | undefined }): Plugin {
+export function securityHeaders({ apiBaseUrl, wakeUrl }: { apiBaseUrl: string | undefined; wakeUrl?: string | undefined }): Plugin {
   let outDir = 'dist'
   return {
     name: 'fitness-ai:security-headers',
@@ -91,7 +108,11 @@ export function securityHeaders({ apiBaseUrl }: { apiBaseUrl: string | undefined
     },
     writeBundle() {
       const html = readFileSync(join(outDir, 'index.html'), 'utf8')
-      const csp = buildContentSecurityPolicy({ apiOrigin: apiOriginFrom(apiBaseUrl), scriptHashes: inlineScriptHashes(html) })
+      const csp = buildContentSecurityPolicy({
+        apiOrigin: apiOriginFrom(apiBaseUrl),
+        wakeOrigin: wakeOriginFrom(wakeUrl),
+        scriptHashes: inlineScriptHashes(html),
+      })
       writeFileSync(join(outDir, '_headers'), buildHeadersFile(csp))
     },
   }

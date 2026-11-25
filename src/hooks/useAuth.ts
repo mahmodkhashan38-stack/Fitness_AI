@@ -1,16 +1,22 @@
+import type { SessionFailureReason } from '@/services/api/auth'
 import type { AuthStatus, AuthUser, LoginCredentials, RegistrationData } from '@/types/auth'
 import type { FitnessProfileInput, WeighedOn } from '@/types/fitness-profile'
 import { createStrictContext } from '@/utils/create-strict-context'
 
 /** The session check failed temporarily: neither signed in nor signed out. */
 export interface SessionUnavailability {
-  /** `rate-limited`: HTTP 429. `unreachable`: offline, timeout, 5xx or upstream unavailable. */
-  reason: 'rate-limited' | 'unreachable'
+  /** What the last check ran into (see sessionFailureReason in services/api/auth). */
+  reason: SessionFailureReason
   /**
-   * Earliest time (epoch ms) the server allows another check (its Retry-After), or null when it
-   * set none (e.g. offline): automatic, online/foreground and manual retries wait until then.
+   * Earliest time (epoch ms) the server allows another automatic check (its Retry-After), or
+   * null when it set none. Automatic, online and foreground re-checks wait until then; a manual
+   * "Try again" does too when the API itself rate-limited us (429).
    */
   notBefore: number | null
+  /** When (epoch ms) the next automatic check is scheduled. */
+  nextCheckAt: number
+  /** When (epoch ms) this outage started (the first failed check since the last answer). */
+  since: number
 }
 
 export interface AuthContextValue {
@@ -23,6 +29,8 @@ export interface AuthContextValue {
   accountDeleted: boolean
   /** True while a session check has been running for a few seconds (e.g. server cold start). */
   slow: boolean
+  /** True while a session check is in flight (or a manual retry is about to start one). */
+  checking: boolean
   /** Throws ApiError on failure (map with toAuthFormError). */
   login: (credentials: LoginCredentials) => Promise<AuthUser>
   register: (data: RegistrationData) => Promise<AuthUser>
@@ -42,8 +50,14 @@ export interface AuthContextValue {
   showUpdatedUser: (user: AuthUser) => void
   /** Deletes the account and all its data (password required), then behaves like logout. Throws ApiError. */
   deleteAccount: (password: string) => Promise<void>
-  /** Checks the session again now (e.g. a Retry button). */
+  /** Checks the session again now, e.g. after a profile change. */
   refresh: () => void
+  /**
+   * The user's "Try again": checks the session as soon as possible (never two checks at once,
+   * and not within MANUAL_RETRY_MIN_INTERVAL_MS of the previous one). Ignored while the API's
+   * own rate limit (429 Retry-After) is in force.
+   */
+  retry: () => void
 }
 
 /** Context and hook live in the shared hooks layer; the provider is in app/providers/AuthProvider. */

@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import ErrorFallback from '@/components/feedback/ErrorFallback'
 import LoadingState from '@/components/feedback/LoadingState'
+import { LONG_OUTAGE_MS } from '@/constants/auth'
 import { ROUTES } from '@/constants/routes'
-import { useAuth } from '@/hooks/useAuth'
+import { useAuth, type SessionUnavailability } from '@/hooks/useAuth'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { safeRedirectPath } from '@/utils/safe-redirect'
 
@@ -18,37 +19,91 @@ function SessionCheck() {
   )
 }
 
-/** True once `at` (epoch ms) has passed; re-renders at that moment. */
-function useTimeReached(at: number | undefined): boolean {
+/** The current time, updated every second while `active`. */
+function useSecondTicker(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (at === undefined || at <= Date.now()) return
-    const timer = window.setTimeout(() => setNow(Date.now()), at - Date.now() + 50)
-    return () => window.clearTimeout(timer)
-  }, [at])
-  return at === undefined || now >= at
+    if (!active) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000)
+    return () => window.clearInterval(timer)
+  }, [active])
+  return now
+}
+
+function describeSeconds(ms: number): string {
+  const seconds = Math.max(1, Math.ceil(ms / 1000))
+  return seconds === 1 ? '1 second' : `${seconds} seconds`
+}
+
+/** Title and explanation for the current outage. */
+function describeSessionOutage(
+  unavailable: SessionUnavailability | null,
+  online: boolean,
+  now: number,
+): { title: string; description: string } {
+  const longOutage = unavailable !== null && now - unavailable.since >= LONG_OUTAGE_MS
+  const reassurance = 'You haven’t been logged out.'
+  if (!online) {
+    return {
+      title: 'You’re offline',
+      description: 'Fitness AI needs a connection to check your account. We’ll reconnect automatically when you’re back online.',
+    }
+  }
+  switch (unavailable?.reason) {
+    case 'rate-limited':
+      return {
+        title: 'Fitness AI is busy',
+        description: `Too many requests reached Fitness AI, so we couldn’t confirm your session yet. ${reassurance} We’ll try again automatically.`,
+      }
+    case 'starting':
+      return longOutage
+        ? {
+            title: 'Fitness AI is taking longer than usual',
+            description: `The server still isn’t answering. ${reassurance} We’ll keep trying, or you can try again yourself.`,
+          }
+        : {
+            title: 'Waking up Fitness AI…',
+            description: `The server sleeps when nobody has used it for a while and can take a minute or two to start. ${reassurance}`,
+          }
+    case 'timeout':
+      return {
+        title: 'Fitness AI is taking too long to respond',
+        description: `It may still be starting up. ${reassurance} We’ll keep trying automatically.`,
+      }
+    case 'server-error':
+      return {
+        title: 'Fitness AI is having a problem',
+        description: `The server couldn’t answer right now. ${reassurance} We’ll keep trying automatically.`,
+      }
+    default:
+      return {
+        title: 'Can’t reach Fitness AI',
+        description: longOutage
+          ? `Still no connection to Fitness AI. Check your Wi-Fi or mobile data. ${reassurance}`
+          : `Check your Wi-Fi or mobile data. ${reassurance} We’ll keep trying automatically.`,
+      }
+  }
 }
 
 /**
  * Shown instead of protected pages while the session can't be verified (status
  * `unavailable`). It shows no account data: a failed check never grants access. The user is
- * not logged out either; checks continue automatically. "Try again" is offered only once the
- * server's requested wait (Retry-After) has passed.
+ * not logged out either; checks continue automatically, and "Try again" is always offered,
+ * except while the API's own rate limit (429 Retry-After) is in force.
  */
 function SessionUnavailable() {
-  const { refresh, slow, unavailable } = useAuth()
+  const { retry, checking, unavailable } = useAuth()
   const online = useOnlineStatus()
-  const canRetry = useTimeReached(unavailable?.notBefore ?? undefined)
-  const rateLimited = unavailable?.reason === 'rate-limited'
+  const now = useSecondTicker(true)
+  const { title, description } = describeSessionOutage(unavailable, online, now)
+  const rateLimitedUntil = unavailable?.reason === 'rate-limited' ? (unavailable.notBefore ?? 0) : 0
+  const waitingForRateLimit = rateLimitedUntil > now
 
-  let title = 'Can’t reach Fitness AI'
-  let description = 'The server may be starting up, which can take up to a minute. We’ll keep trying automatically.'
-  if (!online) {
-    title = 'You’re offline'
-    description = 'Fitness AI needs a connection to check your account. We’ll reconnect automatically when you’re back online.'
-  } else if (rateLimited) {
-    title = 'Fitness AI is busy'
-    description = 'Too many requests reached Fitness AI, so we couldn’t confirm your session yet. You haven’t been logged out; we’ll try again automatically.'
+  let status: string | undefined
+  if (checking) status = 'Checking now…'
+  else if (waitingForRateLimit) status = `You can try again in ${describeSeconds(rateLimitedUntil - now)}.`
+  else if (unavailable && unavailable.nextCheckAt > now) {
+    status = `Next automatic check in ${describeSeconds(unavailable.nextCheckAt - now)}.`
   }
 
   return (
@@ -56,9 +111,13 @@ function SessionUnavailable() {
       <ErrorFallback
         variant="page"
         title={title}
-        description={canRetry ? description : `${description} Next check in a moment.`}
-        retryLabel={slow ? 'Retrying…' : 'Try again'}
-        onRetry={canRetry ? refresh : undefined}
+        description={description}
+        status={status}
+        retryLabel="Try again"
+        onRetry={retry}
+        retrying={checking}
+        retryingLabel="Checking…"
+        retryDisabled={waitingForRateLimit}
         focusOnMount
         headingLevel="h1"
       />

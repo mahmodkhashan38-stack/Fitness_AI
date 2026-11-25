@@ -137,3 +137,100 @@ Stage-1 checks that need no account (send them without a body):
 - In this environment Playwright used the locally installed Chromium (browser download blocked), and Cloudinary was replaced by a local stand-in that checks the same signatures (they also match the official SDK's). The first upload in production is the first call to the real Cloudinary.
 - Cloudinary is a third party that stores the photos (as a processor). The images can't be viewed without the API secret, but whoever holds the Cloudinary account can see them in its console.
 - The free allowance is shared with anything else in the same Cloudinary account; use a dedicated account for Fitness AI.
+
+## 7. Hardening after the production audit
+
+**H1 – upload concurrency.** `backend/src/images/upload-gate.ts`, wired in `routes/profile-images.ts`.
+- Per API instance, one upload is processed at a time and up to 4 more wait (at most 10 s each).
+- Anything beyond that gets 503 `IMAGE_UPLOADS_BUSY` with `Retry-After: 10`. It is refused before its body is read.
+- The slot is taken after authentication, the per-user rate limit and the header checks. It is released when the response closes: success, every error, timeout, or the client disconnecting (also while waiting).
+- Each refusal is logged as `Image upload refused: uploads busy` with its reason (`queue_full` or `queue_timeout`).
+- Measured locally with 19 parallel 48-megapixel uploads from one account: peak API memory was 580–646 MB before, about 400 MB with 2 at a time, and about 305 MB with 1 at a time (5 processed, 14 refused).
+
+**M1 – failed upload clean-up.** In `images/storage.ts`, when an upload fails after Cloudinary may have created the asset, only the requested public ID is deleted. That covers a 2xx answer that fails validation, an unreadable answer, a timeout, a network error or a 5xx.
+- The requested ID is new and random, so it can never be an existing image.
+- A 4xx means Cloudinary created nothing, so nothing is deleted.
+- The outcome is logged with the original failure as `cleanup`: `deleted`, `not_found`, `failed` (with `cleanupCategory`) or `skipped`.
+- Existing assets are never listed or deleted automatically.
+
+**M2 – cover framing.** The profile banner is now always 3:1, the shape of the cover crop, so every screen shows exactly the chosen area.
+
+### H2 – how replace, remove and account deletion clean up
+
+| Action | Cloudinary call | Needs |
+|---|---|---|
+| Replace a photo or cover | Upload API `POST /image/destroy` (signed; the old public ID, `type=authenticated`, `invalidate=true`), after the user points to the new image | The key may delete via the Upload API |
+| Remove a photo or cover | Same `destroy`, after the reference is cleared | Same |
+| Failed upload (M1) | Same `destroy`, only for the new public ID | Same |
+| Delete account | Admin API `DELETE /resources/image/authenticated?prefix=users/<id>/` (Basic auth), after the database transaction | The key may use the Admin API (500 calls/hour on the free plan) |
+
+A failure never blocks the user's action. It is logged: `Could not delete a replaced profile image; it is orphaned in storage` or `Account deleted, but its profile images could not be removed from storage`, with `category` and `httpStatus`.
+
+**Safe production verification.** Read-only steps first. The steps that change anything use only your own account, and only through the app.
+
+1. **Credentials** (read-only, 1 Admin API call): run the ping from the investigation notes; it should print 200.
+2. **Inventory** (read-only): list the stored assets and compare with the references in MongoDB. Read the secret with `Read-Host -AsSecureString` as in the ping:
+   `GET https://api.cloudinary.com/v1_1/<cloud>/resources/image/authenticated?prefix=users/&max_results=500` (Basic auth).
+   The number of `resources` should equal the count from Atlas: `users` with `avatar` plus `users` with `cover`. Extra IDs are orphans; their names say which user and kind. Delete them only by hand, after checking.
+3. **Replace or remove** (your own account): note your own IDs from step 2, then replace your avatar in the app and list again. The old ID must be gone and exactly one new ID present. Render logs must show no `Could not delete a replaced profile image`.
+4. **Account deletion** (Admin API delete): this can't be checked without deleting an account. If you decide to, create a throwaway account yourself, upload a photo, and delete the account in the app. Then list `prefix=users/<its id>/`, which must be empty, and check that Render logs show no `could not be removed from storage`.
+
+## 8. Installed iPhone app: "Can’t reach Fitness AI"
+
+### What was measured in production (25 Nov 2026)
+
+| Request | Result |
+| --- | --- |
+| App → Worker → Render, with the free instance spun down: 12 requests over 2 minutes, then 14 over 4 minutes | Every one answered within about 150 ms: Worker `503 UPSTREAM_UNAVAILABLE`, `Retry-After: 30`. The instance did **not** start. |
+| Browser → Render host directly (page load) | Render's "Application loading" page (503). The API was up about 20 s later. |
+| Browser → Render host directly, a second time | A Cloudflare "Just a moment…" challenge (429). It was not solved. |
+| Browser → Render host, `fetch(no-cors)` from another page | The API was up about 20 s later (uptime confirmed through the Worker). |
+
+### Root causes
+
+1. **The sleeping API can't be woken through the Worker (confirmed).** This is the main cause.
+   - After 15 idle minutes, every request the installed app makes goes through the Worker, gets an HTML error at once, and never starts the instance.
+   - The app therefore stayed unavailable until something else woke the API, whatever the network (Wi-Fi or 5G).
+   - Why Render ignores these requests is not documented. Render's docs only promise a loading page "to connecting browsers", and its host sits behind Cloudflare bot protection.
+2. **Try again was hidden for 30 s after every failure (confirmed in code).** The same 30 s also blocked the online and foreground re-checks. Pressing it could not have helped anyway, because of cause 1.
+3. **Unreliable lifecycle events and suspended requests in an installed iOS app.** iOS suspends a backgrounded web app's timers and requests. A session check cut off this way could hang until its 70 s timeout. `visibilitychange` was the only foreground signal used. This is from the code and WebKit behaviour; it was not reproduced on a phone.
+4. **Status text hid the actual problem.** Every failure except a 429 showed "Can’t reach Fitness AI", so a server waking up looked like a network problem.
+
+The service worker is not involved: it precaches only the app shell and never caches `/api`.
+
+### Changes
+
+**Wake-up**
+- When the Worker reports `UPSTREAM_UNAVAILABLE`, the browser sends one request straight to the API host's public health check: `VITE_API_WAKE_URL`, the only route the API serves without the Worker's secret.
+- The request is `no-cors`, carries no credentials and no referrer, and the response is never read.
+- At most one is sent every 30 s, and none for offline errors, 429s or API errors. The CSP `connect-src` allows exactly that origin.
+
+**Worker**
+- Render's loading page (HTML 502/503) now gets `Retry-After: 10`, so the app notices within about 10 s that the API is up.
+- Edge challenges (403/429 or `cf-mitigated: challenge`) keep `Retry-After: 30`.
+- The log now includes `kind` (`edge_challenge` or `not_serving`) and `cfMitigated`.
+
+**Session checks**
+- **Try again** is always available, except during the API's own rate limit (429). It shows "Checking…", never runs two checks at once, and leaves at least 2 s between checks.
+- Foreground re-checks now use `pageshow` and `focus` as well as `visibilitychange`, plus `online`. They are combined, so returning to the app sends at most one request every 3 s, never before Retry-After.
+- A check still running 10 s or more when the app returns is restarted instead of waiting for its timeout.
+- No automatic checks run while the app is in the background.
+
+**Status shown**
+- The screen now says which case applies:
+  - "Waking up Fitness AI…"
+  - "taking longer than usual" (after 3 minutes)
+  - "Can’t reach Fitness AI" (no connection)
+  - "You’re offline"
+  - "taking too long to respond" (timeout)
+  - "having a problem" (5xx)
+  - "busy" (429)
+- It also shows a countdown to the next automatic check. The countdown is not announced by screen readers.
+- Security is unchanged: a failed check never shows account data, never logs the user out, and a 401 still signs out.
+
+### Remaining limitations
+
+- **The wake-up depends on Render and Cloudflare behaviour we don't control.** It worked in production but not every time a page was loaded: one load got a bot challenge. If a challenge blocks the wake request, the app keeps checking every 10–30 s and says so after 3 minutes, but it can't wake the API by itself.
+- **Option: never let the API sleep.** A Cloudflare Cron Trigger could call `/api/health` every 10 minutes. It is free on Cloudflare, but the API would then run around the clock: about 720–744 of the 750 free Render instance-hours a month. It would leave nothing for other free Render services in the same workspace, and Render may suspend them all once the hours run out. Not implemented; it is your decision.
+- **Cold start delay remains.** After a long idle period the first visit still waits for Render to start, about 20–60 s.
+- **Not tested on a physical iPhone.** iOS behaviour was covered with simulated lifecycle events (`pageshow`, `visibilitychange`, `online`, offline) in Chromium and jsdom.

@@ -111,6 +111,7 @@ export function toProfileImageError(error: unknown): string | null {
     if (typeof body?.error?.fields?.image === 'string') return body.error.fields.image
     const code = apiErrorCode(error)
     if (code === 'IMAGE_STORAGE_UNAVAILABLE') return 'Photos can’t be saved right now. Please try again in a moment.'
+    if (code === 'IMAGE_UPLOADS_BUSY') return 'Many photos are being uploaded right now. Please try again in a moment.'
     if (code === 'RATE_LIMITED') return 'You’ve changed your photos many times in a short while. Please wait a few minutes and try again.'
   }
   const formError = toAuthFormError<'image'>(error, ['image'])

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { SLOW_THRESHOLD_MS } from '@/constants/auth'
+import { MANUAL_RETRY_MIN_INTERVAL_MS, RESUME_CHECK_MIN_INTERVAL_MS, SLOW_THRESHOLD_MS, STALE_CHECK_MS } from '@/constants/auth'
 import { AuthContext, type AuthContextValue, type SessionUnavailability } from '@/hooks/useAuth'
 import * as accountSecurityApi from '@/services/api/account-security'
 import * as authApi from '@/services/api/auth'
@@ -29,34 +29,58 @@ interface AuthState {
  * When the session can't be verified (offline, Render cold start, outage, HTTP 429 or the
  * Worker's 503 UPSTREAM_UNAVAILABLE) the status is `unavailable`: neither signed in nor signed
  * out. Protected pages are not shown and no user is exposed (a failed check never grants
- * access), but the user isn't logged out or sent to the login page either. Checks are retried
- * with bounded exponential back-off, never before the server's Retry-After, and again when the
- * browser comes back online or the app returns to the foreground (also not before Retry-After).
+ * access), but the user isn't logged out or sent to the login page either.
+ *
+ * Recovery, without polling more than needed:
+ * - automatic re-checks with bounded exponential back-off, never before the server's
+ *   Retry-After, and none while the app is in the background;
+ * - an immediate re-check when the app returns to the foreground (visibilitychange, pageshow,
+ *   focus) or the browser reports a connection (online), also not before Retry-After. A check
+ *   still hanging after a resume (iOS suspends background requests) is restarted;
+ * - a manual "Try again" (`retry`) that is always available, except during the API's own
+ *   rate limit (429), and never runs two checks at once.
  */
 function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', user: null })
   const [slow, setSlow] = useState(false)
+  const [checking, setChecking] = useState(true)
   const [checkId, setCheckId] = useState(0)
   const attempts = useRef(0)
-  /** Earliest time (ms) the server allows the next check (Retry-After); 0 when unconstrained. */
+  /** Earliest time (ms) the server allows the next automatic check (Retry-After); 0 when unconstrained. */
   const notBefore = useRef(0)
+  /** When the running check started (ms), or null when none is in flight. */
+  const inFlightSince = useRef<number | null>(null)
+  /** When the last check started (ms). */
+  const lastCheckAt = useRef(0)
+  /** When the current outage started (ms); 0 while the server answers. */
+  const outageSince = useRef(0)
+  const manualTimer = useRef<number | undefined>(undefined)
   const statusRef = useRef<AuthStatus>('loading')
+  const reasonRef = useRef<SessionUnavailability['reason'] | null>(null)
   useEffect(() => {
     statusRef.current = state.status
-  }, [state.status])
+    reasonRef.current = state.unavailable?.reason ?? null
+  }, [state.status, state.unavailable])
 
-  const refresh = useCallback(() => setCheckId((id) => id + 1), [])
+  const refresh = useCallback(() => {
+    setChecking(true)
+    setCheckId((id) => id + 1)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_THRESHOLD_MS)
     let retryTimer: number | undefined
+    const startedAt = Date.now()
+    inFlightSince.current = startedAt
+    lastCheckAt.current = startedAt
 
     authApi
       .fetchCurrentUser({ signal: controller.signal })
       .then((user) => {
         attempts.current = 0
         notBefore.current = 0
+        outageSince.current = 0
         setState(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
       })
       .catch((error: unknown) => {
@@ -65,46 +89,92 @@ function AuthProvider({ children }: { children: ReactNode }) {
           const retryAfter = isApiError(error) ? error.retryAfterSeconds : undefined
           const delay = authApi.sessionRetryDelayMs(attempts.current, retryAfter)
           attempts.current += 1
+          const now = Date.now()
           // Only the server's Retry-After (bounded like the delay) blocks earlier retries.
-          notBefore.current = retryAfter !== undefined && retryAfter > 0 ? Date.now() + Math.min(delay, retryAfter * 1000) : 0
-          const reason = isApiError(error) && error.status === 429 ? 'rate-limited' : 'unreachable'
-          const unavailable = { reason, notBefore: notBefore.current || null } as const
+          notBefore.current = retryAfter !== undefined && retryAfter > 0 ? now + Math.min(delay, retryAfter * 1000) : 0
+          if (!outageSince.current) outageSince.current = startedAt
+          const unavailable: SessionUnavailability = {
+            reason: authApi.sessionFailureReason(error),
+            notBefore: notBefore.current || null,
+            nextCheckAt: now + delay,
+            since: outageSince.current,
+          }
           setState((current) => ({ status: 'unavailable', user: current.user, unavailable }))
-          retryTimer = window.setTimeout(refresh, delay)
+          // In the background the check waits for the app to return (see the resume effect).
+          retryTimer = window.setTimeout(() => {
+            if (document.visibilityState !== 'hidden') refresh()
+          }, delay)
           return
         }
         // Unexpected answer (e.g. malformed response): fail closed.
+        outageSince.current = 0
         setState({ status: 'unauthenticated', user: null })
       })
       .finally(() => {
         window.clearTimeout(slowTimer)
-        if (!controller.signal.aborted) setSlow(false)
+        if (controller.signal.aborted) return
+        if (inFlightSince.current === startedAt) inFlightSince.current = null
+        setSlow(false)
+        setChecking(false)
       })
 
     return () => {
       controller.abort()
+      if (inFlightSince.current === startedAt) inFlightSince.current = null
       window.clearTimeout(slowTimer)
       window.clearTimeout(retryTimer)
     }
   }, [checkId, refresh])
 
+  useEffect(() => () => window.clearTimeout(manualTimer.current), [])
+
   // Reconnect as soon as possible instead of waiting for the next back-off step.
   useEffect(() => {
-    const retryIfUnavailable = () => {
+    const resume = (event: Event) => {
+      if (event.type === 'visibilitychange' && document.visibilityState !== 'visible') return
+      const now = Date.now()
+      const running = inFlightSince.current
+      if (running !== null) {
+        // A request frozen while the app was in the background: start over instead of waiting
+        // for its timeout. (Restarting aborts it, so there is still only one check at a time.)
+        if (now - running >= STALE_CHECK_MS) refresh()
+        return
+      }
+      if (statusRef.current !== 'unavailable') return
       // The scheduled retry stays in place when the server asked us to wait (Retry-After).
-      if (statusRef.current !== 'unavailable' || Date.now() < notBefore.current) return
+      if (now < notBefore.current) return
+      // focus, pageshow and visibilitychange usually arrive together; `online` means the network
+      // just changed, so it may re-check right after a failure caused by that change.
+      if (event.type !== 'online' && now - lastCheckAt.current < RESUME_CHECK_MIN_INTERVAL_MS) return
       attempts.current = 0
       refresh()
     }
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') retryIfUnavailable()
-    }
-    window.addEventListener('online', retryIfUnavailable)
-    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('online', resume)
+    window.addEventListener('focus', resume)
+    window.addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', resume)
     return () => {
-      window.removeEventListener('online', retryIfUnavailable)
-      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('focus', resume)
+      window.removeEventListener('pageshow', resume)
+      document.removeEventListener('visibilitychange', resume)
     }
+  }, [refresh])
+
+  const retry = useCallback(() => {
+    if (inFlightSince.current !== null || manualTimer.current !== undefined) return
+    if (reasonRef.current === 'rate-limited' && Date.now() < notBefore.current) return
+    attempts.current = 0
+    const wait = lastCheckAt.current + MANUAL_RETRY_MIN_INTERVAL_MS - Date.now()
+    if (wait <= 0) {
+      refresh()
+      return
+    }
+    setChecking(true)
+    manualTimer.current = window.setTimeout(() => {
+      manualTimer.current = undefined
+      refresh()
+    }, wait)
   }, [refresh])
 
   const login = useCallback<AuthContextValue['login']>(async (credentials) => {
@@ -165,6 +235,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       unavailable: state.status === 'unavailable' ? (state.unavailable ?? null) : null,
       accountDeleted: state.status === 'unauthenticated' && state.accountDeleted === true,
       slow,
+      checking,
       login,
       register,
       completeOnboarding,
@@ -174,8 +245,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
       showUpdatedUser,
       deleteAccount,
       refresh,
+      retry,
     }),
-    [state, slow, login, register, completeOnboarding, updateName, logout, logoutEverywhere, showUpdatedUser, deleteAccount, refresh],
+    [state, slow, checking, login, register, completeOnboarding, updateName, logout, logoutEverywhere, showUpdatedUser, deleteAccount, refresh, retry],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

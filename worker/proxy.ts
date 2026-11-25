@@ -47,8 +47,19 @@ function errorResponse(status: number, code: string, message: string, retryAfter
   return new Response(JSON.stringify({ error: { code, message, ...(fields ? { fields } : {}) } }), { status, headers })
 }
 
-/** Bounds for the Retry-After sent with UPSTREAM_UNAVAILABLE (seconds). */
-export const UPSTREAM_RETRY_AFTER = { default: 30, min: 1, max: 300 } as const
+/**
+ * Bounds for the Retry-After sent with UPSTREAM_UNAVAILABLE (seconds). `waking` is the default for
+ * a non-JSON 502/503 (Render's "application loading" page while the free instance starts): it is
+ * answered by Render's edge without reaching the API, so a check every 10 seconds costs the API
+ * nothing and lets the app continue as soon as the server is up. `default` applies to edge
+ * blocks and challenges (403/429), which don't clear that quickly.
+ */
+export const UPSTREAM_RETRY_AFTER = { default: 30, waking: 10, min: 1, max: 300 } as const
+
+/** A Cloudflare challenge or block on the API's hostname, rather than the API not running yet. */
+function isEdgeChallenge(response: Response): boolean {
+  return response.headers.get('cf-mitigated')?.toLowerCase() === 'challenge' || response.status === 403 || response.status === 429
+}
 
 function isJsonResponse(response: Response): boolean {
   const type = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
@@ -56,12 +67,12 @@ function isJsonResponse(response: Response): boolean {
 }
 
 /** The upstream Retry-After in whole seconds (delta-seconds only), bounded; a default otherwise. */
-function upstreamRetryAfter(response: Response): number {
+function upstreamRetryAfter(response: Response, challenge: boolean): number {
   const value = response.headers.get('Retry-After')?.trim()
   if (value && /^\d{1,6}$/.test(value)) {
     return Math.min(UPSTREAM_RETRY_AFTER.max, Math.max(UPSTREAM_RETRY_AFTER.min, Number(value)))
   }
-  return UPSTREAM_RETRY_AFTER.default
+  return challenge ? UPSTREAM_RETRY_AFTER.default : UPSTREAM_RETRY_AFTER.waking
 }
 
 function isApiPath(pathname: string): boolean {
@@ -130,12 +141,20 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
   // "waking up" / bad gateway pages. A server-side proxy can't pass a challenge, and the app can't
   // use the HTML, so answer with the app's structured "temporarily unavailable" error instead.
   // Its cookies (e.g. __cf_bm for onrender.com) are dropped rather than set on the app's origin.
+  //
+  // Observed in production (Nov 2026): while the Render free instance is spun down, requests sent by
+  // this Worker get such a non-JSON answer within ~150 ms and do not wake the instance (it stayed
+  // down for minutes), so this path can last until something else starts the API. `kind` and
+  // `cfMitigated` in the log tell an edge challenge from Render's loading page.
   if (!upstream.ok && !isJsonResponse(upstream)) {
     await upstream.body?.cancel()
+    const challenge = isEdgeChallenge(upstream)
     console.warn(
       JSON.stringify({
         event: 'upstream_non_api_error',
+        kind: challenge ? 'edge_challenge' : 'not_serving',
         status: upstream.status,
+        cfMitigated: upstream.headers.get('cf-mitigated'),
         cfRay: upstream.headers.get('cf-ray'),
         path: url.pathname,
       }),
@@ -144,7 +163,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
       503,
       'UPSTREAM_UNAVAILABLE',
       'Fitness AI is temporarily unavailable. Please try again in a moment.',
-      upstreamRetryAfter(upstream),
+      upstreamRetryAfter(upstream, challenge),
     )
   }
 

@@ -113,6 +113,31 @@ test('adds and removes a cover in a 3:1 frame, independent of the photo', async 
   await expect(page.getByRole('button', { name: 'Add cover' })).toBeVisible()
 })
 
+test('the cover banner is exactly 3:1 at every width, matching the crop frame', async ({ page }) => {
+  await mockApi(page, ACCOUNTS.withImages)
+  for (const width of [320, 390, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/profile')
+    const hero = page.getByTestId('profile-hero')
+    await imageLoaded(page, '[data-testid="profile-hero"] img')
+    const box = (await hero.boundingBox())!
+    expect(box.width / box.height, `${width}px`).toBeCloseTo(3, 1)
+    // The image fills the banner without letterboxing.
+    const img = (await hero.locator('img').boundingBox())!
+    expect(Math.round(img.width)).toBe(Math.round(box.width))
+    expect(Math.round(img.height)).toBe(Math.round(box.height))
+    // The edit control fits inside the banner, even at 320 px.
+    const button = (await page.getByRole('button', { name: 'Change cover' }).boundingBox())!
+    expect(button.y + button.height).toBeLessThanOrEqual(box.y + box.height)
+    expect(button.x).toBeGreaterThanOrEqual(box.x)
+  }
+  // The crop frame has the same shape.
+  await page.getByRole('button', { name: 'Change cover' }).click()
+  await page.getByTestId('cover-file-input').setInputFiles(fixture('landscape.webp'))
+  const frame = page.getByRole('dialog').getByRole('group', { name: 'Position the cover image' })
+  expect(await frame.evaluate((element) => element.clientWidth / element.clientHeight)).toBeCloseTo(3, 1)
+})
+
 test('explains unusable files before uploading anything', async ({ page }) => {
   const api = await mockApi(page, ACCOUNTS.standard)
   await page.goto('/profile')

@@ -100,6 +100,12 @@ describe('uploadProfileImage', () => {
     expect(toProfileImageError(await result.catch((caught: unknown) => caught))).toBe('Photos can’t be saved right now. Please try again in a moment.')
 
     result = uploadProfileImage('avatar', file, crop, { createRequest, baseUrl: '/api' })
+    FakeXhr.last.respond(503, { error: { code: 'IMAGE_UPLOADS_BUSY', message: 'x' } }, { 'Retry-After': '10' })
+    error = await result.catch((caught: unknown) => caught)
+    expect(error).toMatchObject({ status: 503, retryAfterSeconds: 10 })
+    expect(toProfileImageError(error)).toBe('Many photos are being uploaded right now. Please try again in a moment.')
+
+    result = uploadProfileImage('avatar', file, crop, { createRequest, baseUrl: '/api' })
     FakeXhr.last.onerror?.()
     error = await result.catch((caught: unknown) => caught)
     expect(error).toMatchObject({ kind: 'network' })

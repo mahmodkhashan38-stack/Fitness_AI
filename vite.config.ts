@@ -10,13 +10,13 @@ import { pwaOptions } from './pwa.config.ts'
 export default defineConfig(({ mode }) => {
   // Not VITE_-prefixed: only read here, never exposed to the browser bundle.
   const { DEV_API_PROXY_TARGET = 'http://localhost:3000' } = loadEnv(mode, process.cwd(), 'DEV_')
-  // Public value (also embedded in the bundle); used here only to allow the API origin in the CSP.
-  const { VITE_API_BASE_URL } = loadEnv(mode, process.cwd(), 'VITE_')
+  // Public values (also embedded in the bundle); used here only to allow their origins in the CSP.
+  const { VITE_API_BASE_URL, VITE_API_WAKE_URL } = loadEnv(mode, process.cwd(), 'VITE_')
   // On Cloudflare Workers Builds the bundle must call the same-origin /api proxy (see build-guard.ts).
   assertWorkersBuildApiBase({ mode, env: process.env, apiBaseUrl: VITE_API_BASE_URL })
 
   return {
-    plugins: [react(), tailwindcss(), VitePWA(pwaOptions), securityHeaders({ apiBaseUrl: VITE_API_BASE_URL })],
+    plugins: [react(), tailwindcss(), VitePWA(pwaOptions), securityHeaders({ apiBaseUrl: VITE_API_BASE_URL, wakeUrl: VITE_API_WAKE_URL })],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

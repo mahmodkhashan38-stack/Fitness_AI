@@ -43,11 +43,21 @@ describe('assertWorkersBuildApiBase', () => {
 describe('.env.production', () => {
   const root = resolve(import.meta.dirname, '..')
 
-  it('sets VITE_API_BASE_URL=/api and nothing else', () => {
-    const lines = readFileSync(resolve(root, '.env.production'), 'utf8')
+  const settings = () =>
+    readFileSync(resolve(root, '.env.production'), 'utf8')
       .split('\n')
       .filter((line) => line.trim() && !line.trimStart().startsWith('#'))
-    expect(lines).toEqual(['VITE_API_BASE_URL=/api'])
+
+  it('sets VITE_API_BASE_URL=/api and the public wake URL, nothing else', () => {
+    expect(settings()).toEqual(['VITE_API_BASE_URL=/api', expect.stringMatching(/^VITE_API_WAKE_URL=https:\/\/[^/]+\/api\/health$/)])
+  })
+
+  it('wakes the same host the Worker forwards to (wrangler.jsonc API_ORIGIN)', () => {
+    const wrangler = readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8')
+    const apiOrigin = /"API_ORIGIN":\s*"([^"]+)"/.exec(wrangler)?.[1]
+    const wakeUrl = settings().find((line) => line.startsWith('VITE_API_WAKE_URL='))!.split('=')[1]!
+    expect(apiOrigin).toBeTruthy()
+    expect(new URL(wakeUrl).origin).toBe(apiOrigin)
   })
 
   it('is what a production build resolves when the environment does not override it', () => {

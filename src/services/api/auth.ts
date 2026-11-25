@@ -85,6 +85,25 @@ export function isTemporaryAuthFailure(error: unknown): boolean {
   return error.kind === 'http' && error.status !== undefined && (error.status === 429 || error.status >= 500)
 }
 
+/** Why a session check failed temporarily (see SessionUnavailability in hooks/useAuth). */
+export type SessionFailureReason = 'network' | 'timeout' | 'starting' | 'server-error' | 'rate-limited'
+
+/**
+ * Classifies a temporary session-check failure for the status shown to the user:
+ * - `network`: no response at all (offline, DNS, connection lost while switching networks).
+ * - `timeout`: no answer within AUTH_REQUEST_TIMEOUT_MS.
+ * - `starting`: the Worker answered UPSTREAM_UNAVAILABLE, i.e. the API behind it is not serving
+ *   yet (Render free-tier wake-up) or is unreachable from the Worker.
+ * - `server-error`: any other 5xx from the API itself.
+ * - `rate-limited`: HTTP 429.
+ */
+export function sessionFailureReason(error: unknown): SessionFailureReason {
+  if (!isApiError(error) || error.kind === 'network') return 'network'
+  if (error.kind === 'timeout') return 'timeout'
+  if (error.status === 429) return 'rate-limited'
+  return errorCode(error.body) === 'UPSTREAM_UNAVAILABLE' ? 'starting' : 'server-error'
+}
+
 /**
  * Delay before the next automatic session check: bounded exponential back-off
  * (RETRY_DELAYS_MS), never sooner than the server's Retry-After, never longer than
