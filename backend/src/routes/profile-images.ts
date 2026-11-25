@@ -2,6 +2,7 @@ import express, { Router, type RequestHandler, type Response } from 'express'
 import type { DatabaseStatus } from '../database/connection.js'
 import { ACCEPTED_IMAGE_TYPES, IMAGE_MAX_BYTES, MESSAGES, parseCrop, PROFILE_IMAGE_KINDS, type ProfileImageKind } from '../images/processing.js'
 import type { ImageStore } from '../images/storage.js'
+import { createUploadGate, DEFAULT_UPLOAD_GATE, UploadGateBusy, type UploadGateOptions } from '../images/upload-gate.js'
 import { authenticated, requireAuth, requireDatabase } from '../middleware/auth.js'
 import type { BinaryBodyRoute } from '../middleware/csrf.js'
 import { createRateLimiter, type RateLimitOptions } from '../middleware/rate-limit.js'
@@ -19,7 +20,16 @@ export interface ProfileImagesRouterOptions {
   store: ImageStore | undefined
   logger: Logger
   uploadLimit: RateLimitOptions
+  /** Concurrent uploads per API instance (default DEFAULT_UPLOAD_GATE: 1 running, 4 waiting up to 10 s). */
+  uploadGate?: UploadGateOptions
 }
+
+/** Seconds a refused upload is asked to wait before retrying. */
+export const UPLOADS_BUSY_RETRY_SECONDS = 10
+const UPLOADS_BUSY = () =>
+  new HttpError(503, 'IMAGE_UPLOADS_BUSY', 'Many photos are being uploaded right now. Please try again in a moment.', {
+    retryAfterSeconds: UPLOADS_BUSY_RETRY_SECONDS,
+  })
 
 const requestIdOf = (res: Response): string | undefined => (typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined)
 
@@ -54,8 +64,46 @@ const readBody: RequestHandler = (req, res, next) =>
  * - GET ?v=<version>: the stored WebP; an outdated version answers 404
  * - DELETE: removes it (idempotent) → { user }
  */
-export function createProfileImagesRouter({ secureCookies, getDatabaseStatus, store, logger, uploadLimit }: ProfileImagesRouterOptions): Router {
+export function createProfileImagesRouter({
+  secureCookies,
+  getDatabaseStatus,
+  store,
+  logger,
+  uploadLimit,
+  uploadGate = DEFAULT_UPLOAD_GATE,
+}: ProfileImagesRouterOptions): Router {
   const router = Router()
+  const gate = createUploadGate(uploadGate)
+
+  /**
+   * Takes an upload slot before the body is read. The slot is released when the response closes,
+   * which covers success, every error, timeouts and a client that disconnects (while waiting too).
+   */
+  const takeSlot: RequestHandler = (_req, res, next) => {
+    const gone = new AbortController()
+    const onClose = () => gone.abort()
+    res.once('close', onClose)
+    gate.acquire(gone.signal).then(
+      (release) => {
+        res.off('close', onClose)
+        res.once('close', release)
+        next()
+      },
+      (error: unknown) => {
+        res.off('close', onClose)
+        if (error instanceof UploadGateBusy && error.reason === 'aborted') return // the client left
+        const { active, queued } = gate.stats()
+        logger.warn('Image upload refused: uploads busy', {
+          requestId: requestIdOf(res),
+          reason: error instanceof UploadGateBusy ? error.reason : 'unknown',
+          active,
+          queued,
+        })
+        next(UPLOADS_BUSY())
+      },
+    )
+  }
+
   const path = '/users/me/images/:kind'
   const requireStore: RequestHandler = (_req, _res, next) => next(store ? undefined : STORAGE_UNAVAILABLE())
   // requireStore has run, so the store exists here.
@@ -67,14 +115,22 @@ export function createProfileImagesRouter({ secureCookies, getDatabaseStatus, st
     next()
   })
 
-  router.put(path, createRateLimiter(uploadLimit, { keyGenerator: (_req, res) => `user:${authenticated(res).userId.toString()}` }), checkUpload, readBody, async (req, res) => {
-    const kind = readKind(req.params.kind)
-    const crop = parseCrop(req.query)
-    const body: unknown = req.body
-    if (!(body instanceof Buffer) || body.length === 0) throw invalidImage(MESSAGES.type)
-    const auth = authenticated(res)
-    res.json({ user: await setProfileImage(auth.userId, auth.user.onboardingCompleted, kind, body, crop, dependencies(res)) })
-  })
+  // Order: rate limit, header checks, then a slot (before any body is read), then the body.
+  router.put(
+    path,
+    createRateLimiter(uploadLimit, { keyGenerator: (_req, res) => `user:${authenticated(res).userId.toString()}` }),
+    checkUpload,
+    takeSlot,
+    readBody,
+    async (req, res) => {
+      const kind = readKind(req.params.kind)
+      const crop = parseCrop(req.query)
+      const body: unknown = req.body
+      if (!(body instanceof Buffer) || body.length === 0) throw invalidImage(MESSAGES.type)
+      const auth = authenticated(res)
+      res.json({ user: await setProfileImage(auth.userId, auth.user.onboardingCompleted, kind, body, crop, dependencies(res)) })
+    },
+  )
 
   router.get(path, async (req, res) => {
     const kind = readKind(req.params.kind)

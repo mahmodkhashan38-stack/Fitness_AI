@@ -20,6 +20,7 @@ import { createHealthRouter } from './routes/health.js'
 import { createProfileImagesRouter, PROFILE_IMAGE_UPLOAD_ROUTE } from './routes/profile-images.js'
 import { createWeightEntriesRouter } from './routes/weight-entries.js'
 import type { ImageStore } from './images/storage.js'
+import type { UploadGateOptions } from './images/upload-gate.js'
 import type { Logger } from './utils/logger.js'
 
 /** Maximum JSON request body. Raise per route only when a real endpoint needs it. */
@@ -35,6 +36,8 @@ export interface AppDependencies {
   authRateLimits?: AuthRateLimits
   /** Profile image storage (Cloudinary in production). Without it the image routes answer 503. */
   imageStore?: ImageStore
+  /** Concurrent image uploads per instance (default DEFAULT_UPLOAD_GATE). */
+  uploadGate?: UploadGateOptions
 }
 
 /**
@@ -48,6 +51,7 @@ export function createApp({
   rateLimit = DEFAULT_RATE_LIMIT,
   authRateLimits = DEFAULT_AUTH_RATE_LIMITS,
   imageStore,
+  uploadGate,
 }: AppDependencies): Express {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
@@ -106,6 +110,7 @@ export function createApp({
       store: imageStore,
       logger,
       uploadLimit: authRateLimits.imageUpload ?? DEFAULT_AUTH_RATE_LIMITS.imageUpload!,
+      uploadGate,
     }),
   )
 

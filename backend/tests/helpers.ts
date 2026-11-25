@@ -4,6 +4,7 @@ import type { Express } from 'express'
 import { createApp } from '../src/app.js'
 import type { DatabaseStatus } from '../src/database/connection.js'
 import type { ImageStore } from '../src/images/storage.js'
+import type { UploadGateOptions } from '../src/images/upload-gate.js'
 import type { AuthRateLimits, RateLimitOptions } from '../src/middleware/rate-limit.js'
 import { createLogger, type Logger } from '../src/utils/logger.js'
 
@@ -43,6 +44,7 @@ export function startTestApp(
     secureCookies?: boolean
     getDatabaseStatus?: () => DatabaseStatus
     imageStore?: ImageStore
+    uploadGate?: UploadGateOptions
   } = {},
 ) {
   const app = createApp({
@@ -57,6 +59,7 @@ export function startTestApp(
     rateLimit: options.rateLimit,
     authRateLimits: options.authRateLimits,
     imageStore: options.imageStore,
+    uploadGate: options.uploadGate,
   })
   return listen(app)
 }

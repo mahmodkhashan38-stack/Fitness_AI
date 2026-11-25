@@ -164,6 +164,8 @@ describe('storage failures keep a safe description of what went wrong', () => {
       providerCode: 'invalid_signature',
       providerMessage: 'Invalid Signature [hex]',
       durationMs: expect.any(Number),
+      // Cloudinary refused the upload, so it created nothing to clean up.
+      cleanup: 'skipped',
     })
     expect(loggable(failure)).not.toMatch(new RegExp(`${signature}|String to sign|${PUBLIC_ID}|1795000000|${CONFIG.apiSecret}`))
   })
@@ -189,7 +191,15 @@ describe('storage failures keep a safe description of what went wrong', () => {
 
   it('a server error page without JSON keeps the status only', async () => {
     const failure = await uploadWith(() => new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }))
-    expect(failure).toEqual({ operation: 'upload', category: 'server_error', httpStatus: 502, durationMs: expect.any(Number) })
+    // The clean-up attempt meets the same 502 and is reported as failed.
+    expect(failure).toEqual({
+      operation: 'upload',
+      category: 'server_error',
+      httpStatus: 502,
+      durationMs: expect.any(Number),
+      cleanup: 'failed',
+      cleanupCategory: 'server_error',
+    })
   })
 
   it('delivery errors use the x-cld-error header', async () => {
@@ -201,11 +211,19 @@ describe('storage failures keep a safe description of what went wrong', () => {
 
   it('timeouts and network errors: no status, the system code when there is one', async () => {
     const timeout = await uploadWith(() => Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError')))
-    expect(timeout).toEqual({ operation: 'upload', category: 'timeout', durationMs: expect.any(Number) })
+    // The scripted network failure also hits the clean-up attempt.
+    expect(timeout).toEqual({ operation: 'upload', category: 'timeout', durationMs: expect.any(Number), cleanup: 'failed', cleanupCategory: 'timeout' })
     const refused = await uploadWith(() => Promise.reject(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })))
-    expect(refused).toEqual({ operation: 'upload', category: 'network', networkCode: 'ECONNREFUSED', durationMs: expect.any(Number) })
+    expect(refused).toEqual({
+      operation: 'upload',
+      category: 'network',
+      networkCode: 'ECONNREFUSED',
+      durationMs: expect.any(Number),
+      cleanup: 'failed',
+      cleanupCategory: 'network',
+    })
     const odd = await uploadWith(() => Promise.reject(new TypeError('fetch failed', { cause: { code: 'see https://api.cloudinary.com/x?signature=abc' } })))
-    expect(odd).toEqual({ operation: 'upload', category: 'network', durationMs: expect.any(Number) })
+    expect(odd).toEqual({ operation: 'upload', category: 'network', durationMs: expect.any(Number), cleanup: 'failed', cleanupCategory: 'network' })
   })
 
   it('unexpected responses: not JSON, or not the private asset that was asked for (returned values not kept)', async () => {
@@ -240,5 +258,79 @@ describe('sanitizeProviderMessage', () => {
     expect(sanitizeProviderMessage('line one\nline\u0007two')).toBe('line one line two')
     expect(sanitizeProviderMessage('x'.repeat(500))).toBe('[redacted]')
     expect(sanitizeProviderMessage('word '.repeat(100)).length).toBeLessThanOrEqual(200)
+  })
+})
+
+describe('a failed upload cleans up only the asset it may have created', () => {
+  /** Scripted Cloudinary: answers the upload with `upload`, each destroy with `destroy`; records destroys. */
+  function scripted(upload: (request: Request) => Response | Promise<Response>, destroy: (params: Record<string, string>) => Response = () => Response.json({ result: 'ok' })) {
+    const destroyed: Record<string, string>[] = []
+    const { impl } = fakeFetch(async (request) => {
+      if (request.url.endsWith('/image/destroy')) {
+        const params = Object.fromEntries(new URLSearchParams(await request.text()))
+        destroyed.push(params)
+        return destroy(params)
+      }
+      return upload(request)
+    })
+    return { store: createCloudinaryImageStore(CONFIG, impl), destroyed }
+  }
+  const put = (store: ReturnType<typeof scripted>['store']) => failureOf(store.put(KEY, new Uint8Array([1, 2, 3]), 'image/webp'))
+  const targets = (destroyed: Record<string, string>[]) => destroyed.map(({ public_id: publicId, type }) => `${type}:${publicId}`)
+
+  it('accepted as a public asset: deletes it (under the type Cloudinary used) and reports it', async () => {
+    const { store, destroyed } = scripted(
+      () => Response.json({ public_id: PUBLIC_ID, type: 'upload' }),
+      (params) => Response.json({ result: params.type === 'upload' ? 'ok' : 'not found' }),
+    )
+    expect(await put(store)).toMatchObject({ category: 'unexpected_result', cleanup: 'deleted' })
+    expect(targets(destroyed)).toEqual([`authenticated:${PUBLIC_ID}`, `upload:${PUBLIC_ID}`])
+    // Every destroy is signed like any other call.
+    for (const params of destroyed) {
+      const signedParams = Object.fromEntries(Object.entries(params).filter(([name]) => name !== 'api_key' && name !== 'signature'))
+      expect(params.signature).toBe(signUploadParams(signedParams, CONFIG.apiSecret))
+    }
+  })
+
+  it('a different public id in the answer: only the requested (new, random) id is deleted, never the returned one', async () => {
+    const { store, destroyed } = scripted(() => Response.json({ public_id: 'users/64b7f0c2a1b2c3d4e5f60718/avatar-existing', type: 'authenticated' }), () => Response.json({ result: 'not found' }))
+    expect(await put(store)).toMatchObject({ category: 'unexpected_result', cleanup: 'not_found' })
+    expect(targets(destroyed)).toEqual([`authenticated:${PUBLIC_ID}`])
+  })
+
+  it('an unreadable 2xx answer or a timeout: the upload may have worked, so the new id is deleted', async () => {
+    const garbled = scripted(() => new Response('<html>ok</html>', { status: 200 }))
+    expect(await put(garbled.store)).toMatchObject({ category: 'invalid_response', cleanup: 'deleted' })
+    expect(targets(garbled.destroyed)).toEqual([`authenticated:${PUBLIC_ID}`])
+    const slow = scripted(() => Promise.reject(new DOMException('timeout', 'TimeoutError')))
+    expect(await put(slow.store)).toMatchObject({ category: 'timeout', cleanup: 'deleted' })
+  })
+
+  it('a refused upload (4xx) created nothing: no delete is attempted', async () => {
+    for (const status of [400, 401, 403, 404, 420]) {
+      const { store, destroyed } = scripted(() => Response.json({ error: { message: 'No' } }, { status }))
+      expect(await put(store)).toMatchObject({ httpStatus: status, cleanup: 'skipped' })
+      expect(destroyed).toEqual([])
+    }
+  })
+
+  it('a failed clean-up is reported, and the original failure is kept', async () => {
+    const { store } = scripted(
+      () => Response.json({ public_id: PUBLIC_ID, type: 'upload' }),
+      () => Response.json({ error: { message: 'General error' } }, { status: 500 }),
+    )
+    expect(await put(store)).toMatchObject({
+      operation: 'upload',
+      category: 'unexpected_result',
+      providerMessage: 'type is upload, expected authenticated',
+      cleanup: 'failed',
+      cleanupCategory: 'server_error',
+    })
+  })
+
+  it('a successful upload deletes nothing', async () => {
+    const { store, destroyed } = scripted(() => Response.json({ public_id: PUBLIC_ID, type: 'authenticated' }))
+    await store.put(KEY, new Uint8Array([1]), 'image/webp')
+    expect(destroyed).toEqual([])
   })
 })

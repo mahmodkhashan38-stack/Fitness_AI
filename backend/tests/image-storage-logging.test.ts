@@ -164,3 +164,44 @@ describe('Cloudinary upload failures are logged, safely, and stay generic for th
     expect((await client.get<{ user: { avatarUrl: string | null } }>('/api/auth/me')).body.user.avatarUrl).toBeNull()
   })
 })
+
+describe('a failed replacement never touches the current photo', () => {
+  it('keeps the existing avatar, deletes only the new asset, and logs the clean-up', async () => {
+    let uploads = 0
+    const destroyed: string[] = []
+    respond = async (request) => {
+      const url = new URL(request.url)
+      if (url.pathname.endsWith('/image/destroy')) {
+        const params = new URLSearchParams(await request.text())
+        destroyed.push(`${params.get('type')}:${params.get('public_id')}`)
+        return Response.json({ result: params.get('type') === 'upload' ? 'ok' : 'not found' })
+      }
+      if (url.pathname.endsWith('/image/upload')) {
+        uploads += 1
+        const form = await request.formData()
+        // First upload works; the replacement comes back as a public asset.
+        return Response.json({ public_id: form.get('public_id'), type: uploads === 1 ? 'authenticated' : 'upload' })
+      }
+      return new Response(new Uint8Array([0x52, 0x49]), { headers: { 'Content-Type': 'image/webp' } })
+    }
+    const client = await signUp()
+    const first = await uploadAvatar(client, await JPEG())
+    expect(first.status).toBe(200)
+    const current = (first.body as { user: { avatarUrl: string } }).user.avatarUrl
+    const currentId = /v=([0-9a-f]+)/.exec(current)![1]!
+
+    const failed = await uploadAvatar(client, await JPEG())
+    expect(failed.status).toBe(503)
+    expect(failed.body).toEqual(generic(failed.requestId))
+
+    // Only the new asset was targeted (under both types); the current one never.
+    expect(destroyed).toHaveLength(2)
+    expect(destroyed.some((target) => target.includes(currentId))).toBe(false)
+    expect(destroyed.map((target) => target.split(':')[0])).toEqual(['authenticated', 'upload'])
+    expect(failureLine()).toMatchObject({ requestId: failed.requestId, operation: 'upload', category: 'unexpected_result', cleanup: 'deleted' })
+
+    // The user still has the first photo.
+    const me = await client.get<{ user: { avatarUrl: string } }>('/api/auth/me')
+    expect(me.body.user.avatarUrl).toBe(current)
+  })
+})
