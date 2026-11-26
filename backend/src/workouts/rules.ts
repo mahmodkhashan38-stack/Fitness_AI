@@ -26,6 +26,64 @@ export type LoadType = (typeof LOAD_TYPES)[number]
 export const SET_TYPES = ['normal', 'warmup'] as const
 export type SetType = (typeof SET_TYPES)[number]
 
+/**
+ * How a set's weight and repetitions are entered, and how its volume is counted (FIT-31, extending
+ * FIT-30). Stored on every routine item and session exercise, so history keeps the convention it
+ * was recorded with. See loadingConvention below and docs/workout-architecture.md, section 9.
+ */
+export const LOADING_MODES = ['bilateral', 'paired', 'unilateral'] as const
+export type Loading = (typeof LOADING_MODES)[number]
+
+/** Equipment that comes as one implement per hand. A single dumbbell held in both hands is `bilateral`. */
+export const PAIRED_EQUIPMENT: readonly Equipment[] = ['dumbbell', 'cable', 'kettlebell', 'band']
+
+export interface LoadingConvention {
+  /**
+   * What the entered weight means:
+   * - `total-load`: everything moved (barbell, machine stack, one dumbbell held in both hands);
+   * - `added-load`: bodyweight exercise, the total extra weight worn or held (0 or none = body only);
+   * - `per-implement`: one of the two dumbbells or cable stacks;
+   * - `per-side`: the load on the working side (one-arm row: the one dumbbell);
+   * - `total-added-load`: unilateral bodyweight exercise, everything held (both dumbbells together),
+   *   because the whole load moves with every repetition of either leg.
+   */
+  weight: 'total-load' | 'added-load' | 'per-implement' | 'per-side' | 'total-added-load'
+  /** What the entered repetitions mean: performed, completed by each arm, or done with each side. */
+  reps: 'performed' | 'per-arm' | 'per-side'
+  /** Volume = weight × reps × volumeFactor, applied once, only in the summary. */
+  volumeFactor: 1 | 2
+  /**
+   * Total repetitions = reps × totalRepsFactor:
+   * - bilateral ×1: the repetitions performed;
+   * - paired ×1: repetitions per arm, whether the arms move together or alternate. The app doesn't
+   *   record which, so 10 alternating curls with each arm (20 curl movements) count as 10. Labels
+   *   must say "reps per arm", never present this as the number of movements;
+   * - unilateral ×2: repetitions per side × both sides (8 per leg = 16).
+   */
+  totalRepsFactor: 1 | 2
+}
+
+export function loadingConvention(loading: Loading, loadType: LoadType): LoadingConvention {
+  const bodyweight = loadType === 'bodyweight'
+  if (loading === 'paired') return { weight: 'per-implement', reps: 'per-arm', volumeFactor: 2, totalRepsFactor: 1 }
+  if (loading === 'unilateral') return { weight: bodyweight ? 'total-added-load' : 'per-side', reps: 'per-side', volumeFactor: 2, totalRepsFactor: 2 }
+  return { weight: bodyweight ? 'added-load' : 'total-load', reps: 'performed', volumeFactor: 1, totalRepsFactor: 1 }
+}
+
+/**
+ * Why this loading cannot be used with this load type and equipment, or null. Paired loading means
+ * two external implements, so it needs an external load and (when known) paired equipment.
+ */
+export function loadingProblem(loading: unknown, loadType: unknown, equipment?: unknown): string | null {
+  if (!LOADING_MODES.includes(loading as Loading)) return 'loading must be bilateral, paired or unilateral'
+  if (loading !== 'paired') return null
+  if (loadType !== 'external') return 'paired loading needs an external load'
+  if (equipment !== undefined && equipment !== null && !PAIRED_EQUIPMENT.includes(equipment as Equipment)) {
+    return 'paired loading needs dumbbells, cables, kettlebells or bands'
+  }
+  return null
+}
+
 export const EXERCISE_SOURCES = ['catalog', 'custom'] as const
 export type ExerciseSource = (typeof EXERCISE_SOURCES)[number]
 
@@ -102,6 +160,15 @@ export function isExerciseId(source: ExerciseSource, id: string): boolean {
 /** The key used by history, progress and analytics: `catalog:<id>` or `custom:<id>`. */
 export function exerciseKey(source: ExerciseSource, id: string): string {
   return `${source}:${id}`
+}
+
+/**
+ * Personal records compare only entries with the same exercise, load type and loading: a custom
+ * exercise changed from paired to bilateral (or bodyweight to external) starts new records instead
+ * of comparing a per-dumbbell weight with a total one. `catalog:chest.push-up#bodyweight/bilateral`.
+ */
+export function recordKey(key: string, loadType: LoadType, loading: Loading): string {
+  return `${key}#${loadType}/${loading}`
 }
 
 const isMultipleOf = (value: number, step: number) => Math.abs(value / step - Math.round(value / step)) < 1e-9

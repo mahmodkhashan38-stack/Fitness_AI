@@ -33,7 +33,7 @@ async function errorPaths(promise: Promise<unknown>): Promise<string[]> {
 
 describe('CustomExercise (FIT-30)', () => {
   it('stores a normalised name and its comparison key', async () => {
-    const exercise = await CustomExerciseModel.create({ userId: userId(), name: '  Landmine   Press ', loadType: 'external', muscleGroup: 'shoulders', equipment: 'barbell' })
+    const exercise = await CustomExerciseModel.create({ userId: userId(), name: '  Landmine   Press ', loadType: 'external', loading: 'bilateral', muscleGroup: 'shoulders', equipment: 'barbell' })
     expect(exercise.name).toBe('Landmine Press')
     expect(exercise.nameKey).toBe('landmine press')
   })
@@ -41,19 +41,19 @@ describe('CustomExercise (FIT-30)', () => {
   it('keeps names unique per user, case-insensitively, even when two creates race', async () => {
     const owner = userId()
     const results = await Promise.allSettled(
-      ['Cable Fly', 'cable fly', 'CABLE  FLY', 'Cable Fly '].map((name) => CustomExerciseModel.create({ userId: owner, name, loadType: 'external' })),
+      ['Cable Fly', 'cable fly', 'CABLE  FLY', 'Cable Fly '].map((name) => CustomExerciseModel.create({ userId: owner, name, loadType: 'external', loading: 'bilateral' })),
     )
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(results.filter((result) => result.status === 'rejected').every((result) => (result.reason as { code?: number }).code === 11000)).toBe(true)
     // Another user may use the same name.
-    await expect(CustomExerciseModel.create({ userId: userId(), name: 'Cable Fly', loadType: 'external' })).resolves.toBeDefined()
+    await expect(CustomExerciseModel.create({ userId: userId(), name: 'Cable Fly', loadType: 'external', loading: 'paired' })).resolves.toBeDefined()
   })
 
   it('rejects unknown fields, unknown enums and invalid names', async () => {
-    await expect(CustomExerciseModel.create({ userId: userId(), name: 'X', loadType: 'external', isPublic: true } as never)).rejects.toThrow(/not in schema/)
-    expect(await errorPaths(CustomExerciseModel.create({ userId: userId(), name: 'X', loadType: 'magic', muscleGroup: 'neck' } as never))).toEqual(['loadType', 'muscleGroup'])
-    expect(await errorPaths(CustomExerciseModel.create({ userId: userId(), name: 'x'.repeat(61), loadType: 'external' }))).toEqual(['name'])
-    expect(await errorPaths(CustomExerciseModel.create({ userId: userId(), name: 'bad\u0000name', loadType: 'external' }))).toEqual(['name'])
+    await expect(CustomExerciseModel.create({ userId: userId(), name: 'X', loadType: 'external', loading: 'bilateral', isPublic: true } as never)).rejects.toThrow(/not in schema/)
+    expect(await errorPaths(CustomExerciseModel.create({ userId: userId(), name: 'X', loadType: 'magic', loading: 'bilateral', muscleGroup: 'neck' } as never))).toEqual(['loadType', 'muscleGroup'])
+    expect(await errorPaths(CustomExerciseModel.create({ userId: userId(), name: 'x'.repeat(61), loadType: 'external', loading: 'bilateral' }))).toEqual(['name'])
+    expect(await errorPaths(CustomExerciseModel.create({ userId: userId(), name: 'bad\u0000name', loadType: 'external', loading: 'bilateral' }))).toEqual(['name'])
   })
 })
 
@@ -67,8 +67,8 @@ describe('WorkoutRoutine (FIT-30)', () => {
 
   it('allows a bodyweight exercise without any weight target', async () => {
     const pushUps = routineExercise({
-      exerciseId: 'chest.push-ups',
-      name: 'Push-ups',
+      exerciseId: 'chest.push-up',
+      name: 'Push-up',
       loadType: 'bodyweight',
       sets: [{ setId: nextId('set'), type: 'normal', minReps: 12, maxReps: 20 }],
     })
@@ -178,11 +178,11 @@ describe('WorkoutSession (FIT-30)', () => {
 
   it('calculates the summaries on completion, overriding any submitted summary, and clears them while active', async () => {
     const owner = userId()
-    const forged = { durationMs: 1, activeSetMs: 1, restMs: 1, transitionMs: 1, unattributedMs: 0, completedSets: 99, warmupSets: 0, reps: 999, volumeKg: 99999, untimedSets: 0 }
+    const forged = { durationMs: 1, activeSetMs: 1, restMs: 1, transitionMs: 1, unattributedMs: 0, completedSets: 99, warmupSets: 0, totalReps: 999, volumeKg: 99999, untimedSets: 0 }
     const session = await WorkoutSessionModel.create(
       sessionData(owner, { status: 'completed', finishedAt: at(10), summary: forged, exercises: [sessionExercise([doneSet(1, 2, { weightKg: 100, reps: 5 }), doneSet(4, 5)])] }),
     )
-    expect(session.summary).toMatchObject({ completedSets: 2, reps: 15, volumeKg: 1100, durationMs: 10 * 60_000 })
+    expect(session.summary).toMatchObject({ completedSets: 2, totalReps: 15, volumeKg: 1100, durationMs: 10 * 60_000 })
     expect(session.exercises[0]!.summary).toMatchObject({ maxWeightKg: 100, bestE1rmKg: 116.7, restMs: 2 * 60_000 })
 
     const activeWithSummary = await WorkoutSessionModel.create(sessionData(owner, { summary: forged }))
@@ -222,7 +222,7 @@ describe('WorkoutSession (FIT-30)', () => {
 
   it('preserves the exercise snapshot after the custom exercise is renamed or deleted and the routine deleted', async () => {
     const owner = userId()
-    const custom = await CustomExerciseModel.create({ userId: owner, name: 'Landmine Press', loadType: 'external' })
+    const custom = await CustomExerciseModel.create({ userId: owner, name: 'Landmine Press', loadType: 'external', loading: 'bilateral' })
     const item = routineExercise({ source: 'custom', exerciseId: custom._id.toString(), name: custom.name })
     const routine = await WorkoutRoutineModel.create(routineData(owner, { name: 'Shoulders', exercises: [item] }))
     const session = await WorkoutSessionModel.create(

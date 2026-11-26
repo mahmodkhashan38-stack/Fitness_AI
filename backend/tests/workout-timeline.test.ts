@@ -19,6 +19,7 @@ const set = (from: number | null, to: number | null, overrides: Partial<Timeline
 const exercise = (sets: TimelineSet[], overrides: Partial<TimelineExercise> = {}): TimelineExercise => ({
   itemId: `e${(ids += 1)}`,
   loadType: 'external',
+  loading: 'bilateral',
   sets,
   ...overrides,
 })
@@ -168,7 +169,7 @@ describe('summarizeSession: performance figures (FIT-30)', () => {
     ])
     const { session, exercises } = summarizeSession(completed([bench], 7))
     expect(exercises[0]).toMatchObject({ completedSets: 2, warmupSets: 1, reps: 16, volumeKg: 1020, maxWeightKg: 70, maxReps: 10, bestE1rmKg: 84 })
-    expect(session).toMatchObject({ completedSets: 2, warmupSets: 1, reps: 16, volumeKg: 1020 })
+    expect(session).toMatchObject({ completedSets: 2, warmupSets: 1, totalReps: 16, volumeKg: 1020 })
   })
 
   it('handles bodyweight exercises separately: reps, added weight only, no 1RM estimate', () => {

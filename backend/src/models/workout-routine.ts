@@ -4,14 +4,18 @@ import {
   arrayLength,
   checkRepRange,
   exerciseListProblems,
+  exerciseMetadataProblems,
   exerciseSnapshotFields,
   itemIdField,
   nameField,
   PART_OPTIONS,
+  rememberStoredExercises,
   plannedTargetFields,
   setTypeField,
+  storedIdentities,
   type ExerciseSnapshot,
 } from './workout-parts.js'
+import { guardWrites } from './workout-write-guard.js'
 
 /**
  * A workout template (FIT-30, WM-1): the plan, never a record of what was done. Starting a workout
@@ -38,8 +42,10 @@ export interface WorkoutRoutine {
   name: string
   exercises: RoutineExercise[]
   /**
-   * Incremented by every saved change. Writes are conditional on the revision the client last saw
-   * (`updateOne({ _id, userId, revision }, …)`), so a stale edit gets 409 instead of overwriting.
+   * Incremented by every saved change. Writes are conditional on the revision the client last saw,
+   * so a stale edit gets 409 instead of overwriting: `updateOne({ _id, userId, revision }, …)` for
+   * other fields; changes to `exercises` load the document with that filter and `save()` it in the
+   * transaction (FIT-31: query writes may not touch exercises).
    */
   revision: number
   /** When a workout started from this routine was last completed. */
@@ -72,7 +78,9 @@ const workoutRoutineSchema = new Schema<WorkoutRoutine>(
 workoutRoutineSchema.pre('validate', function () {
   if (typeof this.name === 'string') this.name = normaliseWorkoutName(this.name)
   for (const exercise of this.exercises) if (typeof exercise.name === 'string') exercise.name = normaliseWorkoutName(exercise.name)
-  for (const problem of exerciseListProblems(this.exercises)) this.invalidate(problem.split(':')[0]!, problem)
+  for (const problem of [...exerciseListProblems(this.exercises), ...exerciseMetadataProblems(this.exercises, storedIdentities(this))]) {
+    this.invalidate(problem.split(':')[0]!, problem)
+  }
   this.exercises.forEach((exercise, e) =>
     exercise.sets.forEach((set, s) => {
       if (!checkRepRange(set)) this.invalidate(`exercises.${e}.sets.${s}.maxReps`, 'maxReps must not be below minReps')
@@ -80,7 +88,18 @@ workoutRoutineSchema.pre('validate', function () {
   )
 })
 
+// Remember the stored exercise snapshots (FIT-31), so a save can't change a recorded item's identity.
+workoutRoutineSchema.post('init', function () {
+  rememberStoredExercises(this)
+})
+workoutRoutineSchema.post('save', function () {
+  rememberStoredExercises(this)
+})
+
 // "My routines, recently changed first".
 workoutRoutineSchema.index({ userId: 1, updatedAt: -1 })
+
+// The FIT-31 snapshot and loading rules run on save; query writes may not bypass them.
+guardWrites(workoutRoutineSchema, ['exercises'], 'Routine exercises')
 
 export const WorkoutRoutineModel = model<WorkoutRoutine>('WorkoutRoutine', workoutRoutineSchema, 'workoutroutines')

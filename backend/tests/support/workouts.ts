@@ -21,6 +21,7 @@ export function routineExercise(overrides: Partial<RoutineExercise> = {}): Routi
     muscleGroup: 'chest',
     equipment: 'barbell',
     loadType: 'external',
+    loading: 'bilateral',
     restSeconds: 90,
     sets: [
       { setId: nextId('set'), type: 'warmup', minReps: 10, maxReps: 12, weightKg: 40 },
@@ -55,6 +56,7 @@ export function sessionExercise(sets: SessionSet[], overrides: Partial<SessionEx
     exerciseId: 'chest.barbell-bench-press',
     name: 'Barbell Bench Press',
     loadType: 'external',
+    loading: 'bilateral',
     restSeconds: 90,
     sets,
     ...overrides,

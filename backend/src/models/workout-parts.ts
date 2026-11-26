@@ -2,6 +2,7 @@
  * Schema building blocks shared by workout routines and sessions (FIT-30, WM-1). Validation
  * messages never contain {VALUE}: a validation error that reaches the logs must not echo user data.
  */
+import { getCatalogExercise } from '../workouts/exercise-catalog.js'
 import {
   EQUIPMENT,
   EXERCISE_SOURCES,
@@ -12,11 +13,14 @@ import {
   isValidRestSeconds,
   isValidWeightKg,
   LOAD_TYPES,
+  LOADING_MODES,
+  loadingProblem,
   MUSCLE_GROUPS,
   SET_TYPES,
   WORKOUT_LIMITS,
   type Equipment,
   type ExerciseSource,
+  type Loading,
   type LoadType,
   type MuscleGroup,
 } from '../workouts/rules.js'
@@ -90,6 +94,12 @@ export interface ExerciseSnapshot {
   muscleGroup?: MuscleGroup
   equipment?: Equipment
   loadType: LoadType
+  /**
+   * How weight and reps were entered and how volume is counted (FIT-31). Catalog items: always the
+   * catalog's value when added; custom items: the custom exercise's value when added. Fixed once
+   * stored, so history keeps the convention it was recorded with.
+   */
+  loading: Loading
   restSeconds: number
   notes?: string
 }
@@ -102,6 +112,7 @@ export const exerciseSnapshotFields = {
   muscleGroup: { type: String, enum: MUSCLE_GROUPS },
   equipment: { type: String, enum: EQUIPMENT },
   loadType: { type: String, enum: LOAD_TYPES, required: true },
+  loading: { type: String, enum: LOADING_MODES, required: true },
   restSeconds: { ...restSecondsField, required: true },
   notes: notesField,
 }
@@ -125,6 +136,75 @@ export function exerciseListProblems(exercises: { source: ExerciseSource; exerci
     sets += exercise.sets.length
   })
   if (sets > WORKOUT_LIMITS.setsPerWorkout) problems.push(`exercises: at most ${WORKOUT_LIMITS.setsPerWorkout} sets in one workout`)
+  return problems
+}
+
+/**
+ * The parts of an exercise snapshot that never change once stored (FIT-31): which exercise it is and
+ * how its sets were entered. Rest, notes and sets stay editable. To use another exercise, add a new
+ * item with a new itemId.
+ */
+export const SNAPSHOT_IDENTITY_FIELDS = ['source', 'exerciseId', 'name', 'muscleGroup', 'equipment', 'loadType', 'loading'] as const
+type IdentityField = (typeof SNAPSHOT_IDENTITY_FIELDS)[number]
+type Identity = Readonly<Record<IdentityField, unknown>>
+/** Stored identities by itemId, as last read from or written to the database. */
+export type StoredIdentities = ReadonlyMap<string, Identity>
+
+const STORED_IDENTITIES = 'storedExerciseIdentities'
+
+function identityOf(exercise: ExerciseSnapshot): Identity {
+  return Object.fromEntries(SNAPSHOT_IDENTITY_FIELDS.map((field) => [field, exercise[field] ?? null])) as Identity
+}
+
+/**
+ * Remembers the stored snapshots of a document, keyed by itemId. Called after the document is
+ * loaded (`init`) and after every successful save, so the check below compares with what the
+ * database holds, however the exercises array was changed in between (replaced, reordered, items
+ * removed and re-added).
+ */
+export function rememberStoredExercises(doc: { $locals: Record<string, unknown>; exercises?: readonly ExerciseSnapshot[] | null }): void {
+  doc.$locals[STORED_IDENTITIES] = new Map((doc.exercises ?? []).map((exercise) => [exercise.itemId, identityOf(exercise)]))
+}
+
+export function storedIdentities(doc: { $locals: Record<string, unknown> }): StoredIdentities {
+  const value = doc.$locals[STORED_IDENTITIES]
+  return value instanceof Map ? (value as StoredIdentities) : new Map()
+}
+
+/**
+ * Rules for the metadata that volume and records depend on (FIT-31):
+ * - loading must suit the load type and equipment (no paired barbell, no paired bodyweight);
+ * - an item whose itemId is already stored keeps its stored identity exactly (any change, by editing,
+ *   replacing the array or reusing the itemId for another exercise, is rejected) and is never
+ *   re-checked against the current catalog, so later catalog or custom-exercise changes can't
+ *   rewrite or invalidate history;
+ * - a new item from the catalog must exist there and carry the catalog's loading and load type,
+ *   whatever the client sent (the service copies them; this is defence in depth).
+ * Only document saves run these rules: writes must go through `save()` (see the API requirements).
+ */
+export function exerciseMetadataProblems(exercises: readonly ExerciseSnapshot[], stored: StoredIdentities = new Map()): string[] {
+  const problems: string[] = []
+  exercises.forEach((exercise, e) => {
+    const path = `exercises.${e}`
+    const problem = loadingProblem(exercise.loading, exercise.loadType, exercise.equipment)
+    if (problem !== null) problems.push(`${path}.loading: ${problem}`)
+
+    const before = stored.get(exercise.itemId)
+    if (before) {
+      for (const field of SNAPSHOT_IDENTITY_FIELDS) {
+        if ((exercise[field] ?? null) !== before[field]) problems.push(`${path}.${field}: cannot change once recorded`)
+      }
+      return
+    }
+    if (exercise.source !== 'catalog' || !isExerciseId('catalog', exercise.exerciseId)) return
+    const entry = getCatalogExercise(exercise.exerciseId)
+    if (!entry) {
+      problems.push(`${path}.exerciseId: is not in the exercise catalog`)
+      return
+    }
+    if (exercise.loading !== entry.loading) problems.push(`${path}.loading: must be the catalog's loading`)
+    if (exercise.loadType !== entry.loadType) problems.push(`${path}.loadType: must be the catalog's load type`)
+  })
   return problems
 }
 

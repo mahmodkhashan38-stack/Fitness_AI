@@ -159,7 +159,7 @@ describe('account deletion and workout data (FIT-30)', () => {
   const userIdOf = async (email: string) => (await UserModel.findOne({ email }).lean())!._id
 
   async function addWorkoutData(userId: mongoose.Types.ObjectId) {
-    await CustomExerciseModel.create({ userId, name: 'Landmine Press', loadType: 'external' })
+    await CustomExerciseModel.create({ userId, name: 'Landmine Press', loadType: 'external', loading: 'bilateral' })
     await WorkoutRoutineModel.create(routineData(userId))
     await WorkoutSessionModel.create(sessionData(userId, { status: 'completed', finishedAt: at(5), exercises: [sessionExercise([doneSet(1, 2)])] }))
     await WorkoutSessionModel.create(sessionData(userId))

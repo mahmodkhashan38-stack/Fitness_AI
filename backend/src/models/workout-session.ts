@@ -16,17 +16,21 @@ import {
   arrayLength,
   checkRepRange,
   exerciseListProblems,
+  exerciseMetadataProblems,
   exerciseSnapshotFields,
   itemIdField,
   nameField,
   optionalWeightField,
   PART_OPTIONS,
+  rememberStoredExercises,
   plannedTargetFields,
   restSecondsField,
   setTypeField,
+  storedIdentities,
   type ExerciseSnapshot,
   type PlannedTarget,
 } from './workout-parts.js'
+import { guardWrites } from './workout-write-guard.js'
 
 /**
  * One workout (FIT-30, WM-1): `active` while it is being done, then `completed` (history).
@@ -139,6 +143,7 @@ const exerciseSummarySchema = new Schema<ExerciseSummary>(
     completedSets: nonNegative,
     warmupSets: nonNegative,
     reps: nonNegative,
+    totalReps: nonNegative,
     volumeKg: nonNegative,
     maxWeightKg: nullableNonNegative,
     maxReps: nullableNonNegative,
@@ -159,7 +164,7 @@ const sessionSummarySchema = new Schema<SessionSummary>(
     unattributedMs: nonNegative,
     completedSets: nonNegative,
     warmupSets: nonNegative,
-    reps: nonNegative,
+    totalReps: nonNegative,
     volumeKg: nonNegative,
     untimedSets: nonNegative,
   },
@@ -228,7 +233,9 @@ workoutSessionSchema.pre('validate', function () {
     exercise.exerciseKey = exerciseKey(exercise.source, exercise.exerciseId)
   }
 
-  for (const problem of exerciseListProblems(this.exercises)) this.invalidate(problem.split(':')[0]!, problem)
+  for (const problem of [...exerciseListProblems(this.exercises), ...exerciseMetadataProblems(this.exercises, storedIdentities(this))]) {
+    this.invalidate(problem.split(':')[0]!, problem)
+  }
   this.exercises.forEach((exercise, e) =>
     exercise.sets.forEach((set, s) => {
       if (set.planned && !checkRepRange(set.planned)) this.invalidate(`exercises.${e}.sets.${s}.planned.maxReps`, 'maxReps must not be below minReps')
@@ -250,6 +257,14 @@ workoutSessionSchema.pre('validate', function () {
   }
 })
 
+// Remember the stored exercise snapshots (FIT-31), so a save can't change a recorded item's identity.
+workoutSessionSchema.post('init', function () {
+  rememberStoredExercises(this)
+})
+workoutSessionSchema.post('save', function () {
+  rememberStoredExercises(this)
+})
+
 // At most ONE active workout per user, enforced by the database (a partial unique index), so two
 // "Start Workout" requests racing each other can't both succeed.
 workoutSessionSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: { status: 'active' }, name: 'one_active_session_per_user' })
@@ -262,5 +277,8 @@ workoutSessionSchema.index(
   { userId: 1, 'exercises.exerciseKey': 1, localStartDate: -1 },
   { partialFilterExpression: { status: 'completed' }, name: 'completed_by_exercise' },
 )
+
+// The FIT-31 snapshot and loading rules run on save; query writes may not bypass them.
+guardWrites(workoutSessionSchema, ['exercises', 'summary'], 'Workout exercises and summaries')
 
 export const WorkoutSessionModel = model<WorkoutSession>('WorkoutSession', workoutSessionSchema, 'workoutsessions')

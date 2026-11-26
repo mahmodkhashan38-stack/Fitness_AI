@@ -1,9 +1,9 @@
 # Workout Management — data architecture (FIT-30, WM-1)
 
-Status: **implemented** (data foundation only: models, indexes, rules, account deletion). No endpoints, catalog
-content or screens yet; those follow in the tasks listed at the end. Epic: FIT-29.
+Status: **implemented** (data foundation: models, indexes, rules, account deletion; exercise catalog, FIT-31,
+section 9). No endpoints or screens yet; those follow in the tasks listed at the end. Epic: FIT-29.
 
-Code: `backend/src/workouts/rules.ts` (vocabulary, limits, value rules), `backend/src/workouts/timeline.ts`
+Code: `backend/src/workouts/rules.ts` (vocabulary, limits, value rules, loading conventions), `backend/src/workouts/timeline.ts`
 (timer rules, time split, summaries), `backend/src/models/{custom-exercise,workout-routine,workout-session,workout-parts}.ts`,
 `backend/src/services/account-write-guard.ts`. Tests: `backend/tests/workout-*.test.ts`, `account-deletion.test.ts`.
 
@@ -39,6 +39,7 @@ allowed, no other control characters.
 | `muscleGroup?` | `chest`, `back`, `shoulders`, `biceps`, `triceps`, `legs`, `abs`, `forearms` |
 | `equipment?` | `barbell`, `dumbbell`, `cable`, `machine`, `smith-machine`, `ez-bar`, `kettlebell`, `band`, `bodyweight`, `other` |
 | `loadType` | `external` or `bodyweight` |
+| `loading` | `bilateral`, `paired` or `unilateral` (FIT-31, section 9); paired needs an external load and, if equipment is set, dumbbell, cable, kettlebell or band. May be changed later: history keeps the loading it was recorded with. |
 
 Deleting one removes it from the library only (routines keep their copied name; history is untouched).
 
@@ -54,7 +55,8 @@ Deleting one removes it from the library only (routines keep their copied name; 
 
 **Exercise snapshot** (routine items and session exercises): `itemId`, `source` (`catalog` or `custom`),
 `exerciseId` (catalog: `<group>.<slug>`, ≤ 80 characters; custom: an ObjectId), `name` (copied when added),
-`muscleGroup?`, `equipment?`, `loadType`, `restSeconds` (0–600 in 5 s steps), `notes?`.
+`muscleGroup?`, `equipment?`, `loadType`, `loading` (FIT-31: required; see section 9 for the rules that keep it
+trusted and fixed), `restSeconds` (0–600 in 5 s steps), `notes?`.
 
 ### `workoutsessions`
 
@@ -119,10 +121,13 @@ Calculated by the schema on every save of a completed session (any submitted sum
 disagree with the sets) and cleared while active.
 
 - **Workout:** `durationMs`, `activeSetMs`, `restMs`, `transitionMs`, `unattributedMs`, `completedSets` (working),
-  `warmupSets`, `reps` (working), `volumeKg` (working: Σ weight × reps where a weight was recorded), `untimedSets`.
-- **Per exercise:** `completedSets`, `warmupSets`, `reps`, `volumeKg`, `maxWeightKg` (working sets with ≥ 1 rep),
-  `maxReps`, `bestE1rmKg` (Epley, 1–12 reps, external load only; always labelled an estimate), `activeSetMs`,
-  `restMs`, `untimedSets`.
+  `warmupSets`, `totalReps` (Σ of the exercises' `totalReps`), `volumeKg` (Σ of the exercises' volume), `untimedSets`.
+- **Per exercise:** `completedSets`, `warmupSets`, `reps` (as entered: performed, per arm or per side), `totalReps`
+  (reps × total-reps factor), `volumeKg` (Σ weight × reps × volume factor where a weight was recorded),
+  `maxWeightKg` (entered weight, working sets with ≥ 1 rep), `maxReps` (as entered), `bestE1rmKg` (Epley from the
+  entered weight, 1–12 reps, external load only; always labelled an estimate), `activeSetMs`, `restMs`, `untimedSets`.
+- Only working (`normal`) sets count for reps, volume, max weight, max reps and the 1RM estimate. The factors come
+  from the exercise's stored `loading` (section 9). FIT-31 renamed the workout's `reps` to `totalReps`.
 
 ## 5. Indexes and constraints
 
@@ -162,16 +167,21 @@ the open write).
 ## 7. Measured sizes
 
 Worst case (every string at its maximum length in 3-byte UTF-8 characters, every number at its longest, 30
-exercises × 5 sets = 150 sets; `tests/workout-sizes.test.ts`):
+exercises × 5 sets = 150 sets; `tests/workout-sizes.test.ts`). Updated in FIT-31 for `loading` and `totalReps`.
+New catalog items must now exist in the catalog, so the test stores the longest real catalog id (36 characters) and
+adds the bytes the longest valid values would cost: an 80-character id (the FIT-30 maximum, in `exerciseId` and
+`exerciseKey`), load type `bodyweight`, loading `unilateral`, and every summary number at its longest JSON form. The
+completed session has only working sets (every summary field filled, a 1RM estimate per exercise), and sets carry
+`corrected: false` (one byte longer than `true`). The figures below include that slack:
 
 | What | Bytes |
 |---|---|
-| Routine save request (JSON) | 57 968 |
-| Routine stored (BSON) | 59 430 |
-| Active session autosave request (JSON: `revision`, `exercises`, `restTimer`) | 81 668 |
-| Active session stored (BSON) | 79 706 |
-| Completed session response (JSON, with summaries) | 90 553 |
-| Completed session stored (BSON) | 84 492 |
+| Routine save request (JSON) | 58 688 |
+| Routine stored (BSON) | 60 180 |
+| Active session autosave request (JSON: `revision`, `exercises`, `restTimer`) | 82 568 |
+| Active session stored (BSON) | 80 546 |
+| Completed session response (JSON, with summaries) | 92 686 |
+| Completed session stored (BSON) | 86 387 |
 | Limits | JSON body 102 400 (`100kb`); `fetch` keepalive 65 536 (all in-flight keepalive bodies together); BSON document 16 MiB |
 
 The 150-set total and 300-character notes keep the largest autosave under the 100 KB body limit with ~20 KB to spare
@@ -183,11 +193,11 @@ every browser produce) never spends more than **3 bytes per counted character**:
 to 2 bytes, characters outside the Basic Multilingual Plane take 4 bytes for 2 code units, control characters and
 lone surrogates are rejected. The measurements above therefore are the true maximum for those clients. JSON that
 writes every non-ASCII character as a `\uXXXX` escape is also valid but up to twice as large (worst case: routine
-90 548 B, autosave 114 068 B); such a request above 100 KB is rejected whole with 413, never truncated. The app's own
+91 268 B, autosave 114 968 B); such a request above 100 KB is rejected whole with 413, never truncated. The app's own
 client never escapes this way.
 
 **Keepalive limitation (for WM-11):** browsers reject a `fetch(…, { keepalive: true })` whose body, together with
-other in-flight keepalive requests, exceeds 64 KiB, and the worst-case autosave (81.7 KB) exceeds it. The
+other in-flight keepalive requests, exceeds 64 KiB, and the worst-case autosave (82.6 KB) exceeds it. The
 autosave that runs when the app goes to the background must therefore not depend on keepalive for a full
 session: send keepalive only when the body is under the limit, and always keep the unsent state on the device
 until the server confirms it. A keepalive request can also simply be dropped by the browser.
@@ -196,8 +206,83 @@ until the server confirms it. A keepalive request can also simply be dropped by 
 
 | Task | Requirement |
 |---|---|
-| WM-2 (FIT-31) | Catalog entries may carry an optional movement illustration (e.g. `illustration?: { src, license, author }`), absent in the first release; sessions never copy images. |
+| WM-2 (FIT-31) | Done in section 9: `illustration` is `{ src, license, author } \| null`, null for every exercise in this release; sessions never copy images. |
+| WM-4 (FIT-33) | `loading` is accepted and validated on create and update (paired needs an external load and dumbbell, cable, kettlebell or band). Updates load the document and `save()` it (query updates of `loading`, `loadType`, `equipment` are refused by the model). Changing loading or load type never changes routines or history; records restart under the new convention (the UI says so). |
+| WM-4 (FIT-33), WM-5 (FIT-34), WM-10 (FIT-39) | Exercise metadata is never taken from the client: a request names an item by `itemId`, `source` and `exerciseId` (plus rest, notes and sets); the server builds the identity with `catalogExerciseIdentity(id)` or `customExerciseIdentity(doc)` from the user's own custom exercise (found by `_id` and `userId`). Client-sent `name`, `muscleGroup`, `equipment`, `loadType` or `loading` are rejected with 400. An existing `itemId` keeps its exercise: a different exercise needs a new `itemId`. |
+| WM-5 (FIT-34), WM-10 (FIT-39) | Every write that changes exercises (routine PUT and duplicate, session start, autosave, complete) loads the document by `_id`, `userId` and `revision`, applies the change, increments `revision` and calls `save()` inside the transaction with `lockAccountForWrite`; never `updateOne`/`replaceOne`/`bulkWrite`/`insertMany` (the models refuse them for `exercises` and `summary`) and never `Model.collection`. Model validation errors ("cannot change once recorded", "must be the catalog's loading", "is not in the exercise catalog") map to 400 `VALIDATION_FAILED`; a `GuardedWriteError` is a server bug (500) and must be covered by tests. Duplicating a routine and starting a session create new documents: catalog items are rebuilt from the current catalog, custom items from the current custom exercise when it still exists (otherwise the stored snapshot). |
+| WM-14 (FIT-43), WM-16 (FIT-44) | Records use `personalRecords` (`workouts/records.ts`), grouped by `recordKey` (exercise, load type, loading), values as entered: paired max weight is per dumbbell, unilateral per side, bodyweight is added weight; no 1RM estimate for bodyweight. Rep labels follow section 9 ("reps per arm", "reps per side", "total reps (both sides)", and the workout total's note); paired `totalReps` is never shown as a number of movements. Volume uses the stored loading factor. |
+| Future (FIT-46, outside the first workout release) | Independent left/right repetitions and weights for unilateral exercises. |
 | WM-4 (FIT-33), WM-5 (FIT-34), WM-10 (FIT-39) | Creates run in a transaction with `lockAccountForWrite`; per-user counts (200 / 50) checked inside it; writes conditional on `revision`; duplicate-key errors mapped to 409 (`ACTIVE_SESSION_EXISTS`, start key → return the existing session). |
 | WM-11 (FIT-40) | Offline completion drafts and unsent changes stay on the device until the server confirms them; keepalive only below 64 KiB (section 7). |
 | WM-16 (FIT-44) | "All time" covers the whole history: never truncate silently. If a range ever has to be limited, the label must say so ("since <date>"). |
 | WM-15 (FIT-45) | Tailwind scans `backend/`, so this backend change alters the frontend CSS and bundle hash (see FIT-26); the release must account for it. |
+
+## 9. Exercise catalog (FIT-31, WM-2)
+
+Code: `backend/src/workouts/exercise-catalog-data.ts` (the data: 80 entries, no imports, so the frontend can
+import the same file) and `backend/src/workouts/exercise-catalog.ts` (types, validation, lookups, search,
+statistics). Loading rules: `backend/src/workouts/rules.ts`; trusted item metadata: `exercise-snapshot.ts`; records:
+`records.ts`. Tests: `backend/tests/exercise-catalog.test.ts`, `exercise-catalog-compat.test.ts`, `workout-loading.test.ts`.
+
+- **Entries:** `id` (`<group>.<slug>`, the unchanged FIT-30 rule, ≤ 80 characters; permanent), `name` (≤ 60),
+  `group`, `primaryMuscles` (1–2) and `secondaryMuscles` (0–4) from a fixed list of 23 muscles, `equipment`,
+  `loadType`, `loading`, `instructions` (≤ 200 characters, no fixed depths), lower-case `aliases` (≤ 5),
+  `illustration` (null).
+- **Validation:** checked by the typecheck against the FIT-30 vocabulary and again when the module loads; any
+  problem stops the server. Ids, names and aliases are unique after normalisation (case, accents, punctuation);
+  exactly 10 exercises per group; bodyweight load type only with `bodyweight` or `other` equipment.
+- **Stable ids:** a test lists every shipped id; removing or renaming one fails it.
+- **Scope:** no assisted, timed or distance exercises in this release.
+
+**Weight, repetitions and volume (`loading`, FIT-31 schema extension of FIT-30).** Stored on every routine item
+and session exercise and on custom exercises. The set records what the trainee enters; the convention says what
+it means (`loadingConvention` in `workouts/rules.ts`):
+
+| `loading` | Used for | Weight entered | Reps entered | Volume | Total reps |
+|---|---|---|---|---|---|
+| `bilateral` | barbell, EZ-bar, machine, one cable attachment, **one dumbbell held in both hands**, bodyweight | total load (bodyweight: total added load) | performed | weight × reps | reps |
+| `paired` | one dumbbell or cable handle in each hand, together or alternating | one dumbbell (one stack) | per arm | weight × reps × 2 | reps |
+| `unilateral` | one side at a time, both sides in the set | the working side's load; **bodyweight: the total added load held (e.g. both dumbbells together)**, since it moves with every repetition of either leg | per side | weight × reps × 2 | reps × 2 |
+
+- The factor is applied once, in the summary only; entered weight and reps are never doubled.
+- Max weight, max reps and the estimated 1RM use the entered values (per dumbbell, per side). No 1RM estimate for
+  bodyweight exercises. Body mass never counts; bodyweight volume is added weight only.
+- `reps` is reported as entered (per arm or per side) and `totalReps` separately; the workout reports `totalReps`.
+- **`totalReps` by mode:** bilateral = reps performed; paired = reps per arm, whether the arms move together or
+  alternate (the app does not record which, so 10 alternating curls with each arm count as 10, not 20); unilateral
+  = reps per side × 2. **Labels (all analytics and summary screens):** show `reps` as "reps", "reps per arm"
+  (paired) or "reps per side" (unilateral) by the item's loading; show `totalReps` for a unilateral exercise as
+  "total reps (both sides)"; label the workout's `totalReps` "total reps" with the note "paired exercises count
+  reps per arm; one-sided exercises count both sides". Never present paired `totalReps` as the number of movements.
+- Paired needs an external load and paired equipment (dumbbell, cable, kettlebell, band). A single dumbbell held in
+  both hands (Seated Dumbbell Overhead Extension) is `bilateral`.
+- **Limitation of this release:** both sides are assumed to do the same reps with the same weight. Independent
+  left/right tracking is FIT-46.
+
+**Trust and history.**
+- Catalog items: when an item is added (new in the document), it must exist in the catalog and its `loading` and
+  `loadType` must equal the catalog's, whatever the client sent (`exerciseMetadataProblems`). The endpoints copy
+  them from the catalog anyway; the model check is defence in depth.
+- Custom items: `loading` must be valid for the load type and equipment. The endpoints copy it from the user's
+  stored custom exercise.
+- **Stored snapshots are immutable by `itemId`.** After a routine or session is loaded (`init`) or saved, the model
+  remembers each stored item's identity: `source`, `exerciseId`, `name`, `muscleGroup`, `equipment`, `loadType`,
+  `loading`. A save that changes any of them for a stored `itemId` is rejected ("cannot change once recorded"),
+  however the array was changed: edited in place, replaced, reordered, or the item removed and an item with the same
+  `itemId` added. Rest, notes and sets stay editable. Another exercise needs a new item (new `itemId`). Once an item
+  removal is saved, its `itemId` no longer exists and may name a new item, checked as new.
+- Stored items are never re-checked against the current catalog, so they stay valid after future catalog changes
+  (even if an exercise were no longer listed). Summaries are recalculated on every save of a completed session from
+  the stored convention.
+- **Query writes can't bypass this** (`models/workout-write-guard.ts`): query updates that touch `exercises` or
+  `summary` (sessions), `exercises` (routines) or `loading`/`loadType`/`equipment` (custom exercises) are refused,
+  including pipeline updates and `$rename`; `replaceOne`/`findOneAndReplace`, `bulkWrite` (except deletes) and
+  `insertMany` are refused on these models. Query updates of other fields (e.g. a revision-checked rename) and
+  deletes stay allowed. Raw driver access (`Model.collection`) is outside Mongoose and must not be used by services.
+- Records (`personalRecords`) compare only entries with the same `recordKey` = exercise key + load type + loading,
+  so changing a custom exercise from paired to bilateral starts new records instead of comparing a per-dumbbell
+  weight with a total one.
+
+**Migration.** None needed. Production runs `origin/main` (`ad56e94`), which has no workout collections or code;
+the FIT-30 models (`2094b39`) have never been pushed or deployed, so no stored document lacks `loading` and no stored
+summary has the old `reps` field.

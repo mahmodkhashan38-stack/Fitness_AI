@@ -14,7 +14,7 @@
  *   active + rest + transition + unattributed = duration, always.
  * - The rest countdown's pause, skip and ±time change only the countdown, never recorded rest.
  */
-import { estimatedOneRepMax, WORKOUT_LIMITS, type LoadType, type SessionStatus, type SetType } from './rules.js'
+import { estimatedOneRepMax, loadingConvention, WORKOUT_LIMITS, type Loading, type LoadType, type SessionStatus, type SetType } from './rules.js'
 
 export interface TimelineSet {
   setId: string
@@ -28,6 +28,7 @@ export interface TimelineSet {
 export interface TimelineExercise {
   itemId: string
   loadType: LoadType
+  loading: Loading
   sets: TimelineSet[]
 }
 
@@ -50,15 +51,20 @@ export interface ExerciseSummary {
   /** Completed working (normal) sets. */
   completedSets: number
   warmupSets: number
-  /** Working-set repetitions. */
+  /** Working-set repetitions as entered: performed, per arm (paired) or per side (unilateral). */
   reps: number
-  /** Σ weight × reps over working sets with a recorded weight (added weight for bodyweight exercises). */
+  /** Working-set repetitions with both sides of unilateral sets counted (reps × totalRepsFactor); paired stays per arm. */
+  totalReps: number
+  /**
+   * Σ weight × reps × volumeFactor over working sets with a recorded weight; for bodyweight exercises
+   * only the added weight counts, never body mass.
+   */
   volumeKg: number
-  /** Heaviest working-set weight with at least one repetition (added weight for bodyweight); null if none. */
+  /** Heaviest entered working-set weight with at least one repetition (as entered, never multiplied); null if none. */
   maxWeightKg: number | null
-  /** Most repetitions in one working set; null if no working set. */
+  /** Most repetitions (as entered) in one working set; null if no working set. */
   maxReps: number | null
-  /** Best estimated 1RM over working sets (external load only); null if none qualifies. */
+  /** Best estimated 1RM from the entered weight and reps (external load only; never bodyweight); null if none qualifies. */
   bestE1rmKg: number | null
   /** Timed set intervals of this exercise, warm-ups included. */
   activeSetMs: number
@@ -76,7 +82,8 @@ export interface SessionSummary {
   unattributedMs: number
   completedSets: number
   warmupSets: number
-  reps: number
+  /** Σ of the exercises' totalReps (working sets): paired exercises count reps per arm, unilateral both sides. */
+  totalReps: number
   volumeKg: number
   untimedSets: number
 }
@@ -164,7 +171,7 @@ export function runningSet(session: Pick<TimelineSession, 'exercises'>): { exerc
 }
 
 function emptyExerciseSummary(): ExerciseSummary {
-  return { completedSets: 0, warmupSets: 0, reps: 0, volumeKg: 0, maxWeightKg: null, maxReps: null, bestE1rmKg: null, activeSetMs: 0, restMs: 0, untimedSets: 0 }
+  return { completedSets: 0, warmupSets: 0, reps: 0, totalReps: 0, volumeKg: 0, maxWeightKg: null, maxReps: null, bestE1rmKg: null, activeSetMs: 0, restMs: 0, untimedSets: 0 }
 }
 
 const roundKg = (value: number) => Math.round(value * 100) / 100
@@ -179,6 +186,7 @@ export function summarizeSession(session: TimelineSession & { finishedAt: Date }
 
   session.exercises.forEach((exercise, e) => {
     const summary = perExercise[e]!
+    const { volumeFactor, totalRepsFactor } = loadingConvention(exercise.loading, exercise.loadType)
     for (const set of exercise.sets) {
       if (!isDone(set)) continue
       const reps = set.reps ?? 0
@@ -193,10 +201,11 @@ export function summarizeSession(session: TimelineSession & { finishedAt: Date }
       }
       summary.completedSets += 1
       summary.reps += reps
+      summary.totalReps += reps * totalRepsFactor
       summary.maxReps = Math.max(summary.maxReps ?? 0, reps)
       const weight = set.weightKg
       if (weight !== null && weight !== undefined) {
-        summary.volumeKg = roundKg(summary.volumeKg + weight * reps)
+        summary.volumeKg = roundKg(summary.volumeKg + weight * reps * volumeFactor)
         if (reps >= 1 && weight > 0) summary.maxWeightKg = Math.max(summary.maxWeightKg ?? 0, weight)
         if (exercise.loadType === 'external') {
           const e1rm = estimatedOneRepMax(weight, reps)
@@ -242,7 +251,7 @@ export function summarizeSession(session: TimelineSession & { finishedAt: Date }
       unattributedMs,
       completedSets: perExercise.reduce((sum, summary) => sum + summary.completedSets, 0),
       warmupSets: perExercise.reduce((sum, summary) => sum + summary.warmupSets, 0),
-      reps: perExercise.reduce((sum, summary) => sum + summary.reps, 0),
+      totalReps: perExercise.reduce((sum, summary) => sum + summary.totalReps, 0),
       volumeKg: roundKg(perExercise.reduce((sum, summary) => sum + summary.volumeKg, 0)),
       untimedSets: perExercise.reduce((sum, summary) => sum + summary.untimedSets, 0),
     },
