@@ -681,5 +681,15 @@ accepts bodies up to 10 MB on the upload route only (1 MB elsewhere); raw image 
 | `backend/src/services/custom-exercise-service.ts`, `routes/custom-exercises.ts` | `GET`/`POST /api/users/me/custom-exercises`, `PATCH`/`DELETE …/:id`; limit, duplicate names, revisions |
 | `src/services/api/custom-exercises.ts`, `src/types/custom-exercise.ts` | Client contract (no UI yet) |
 
+### Workout routines (FIT-34, WM-5)
+
+| Path | Responsibility |
+|---|---|
+| `backend/src/workouts/routine-validation.ts` | Request validation (no client metadata; shared rules) |
+| `backend/src/services/routine-service.ts`, `routes/workout-routines.ts` | `GET`/`POST /api/users/me/workout-routines`, `GET`/`PUT`/`DELETE …/:id`, `POST …/:id/duplicate`; server-built metadata, revisions, limit |
+| `src/services/api/workout-routines.ts`, `src/types/workout-routine.ts` | Client contract incl. `routineConflict` (no UI yet) |
+
+Revision conflicts (409) may carry the current resource in `error.current` (`HttpError` option `current`).
+
 Future modules read the profile through `getFitnessProfile(userId)` (or the API) with the session's user id;
 fitness endpoints should answer `409 ONBOARDING_REQUIRED` when it is missing.

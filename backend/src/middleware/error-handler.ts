@@ -2,9 +2,18 @@ import type { ErrorRequestHandler, RequestHandler, Response } from 'express'
 import { HttpError, type ErrorResponseBody } from '../utils/http-error.js'
 import type { Logger } from '../utils/logger.js'
 
-export function sendError(res: Response, status: number, code: string, message: string, fields?: Record<string, string>) {
+export function sendError(
+  res: Response,
+  status: number,
+  code: string,
+  message: string,
+  fields?: Record<string, string>,
+  current?: unknown,
+) {
   const requestId = typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined
-  const body: ErrorResponseBody = { error: { code, message, ...(fields ? { fields } : {}), ...(requestId ? { requestId } : {}) } }
+  const body: ErrorResponseBody = {
+    error: { code, message, ...(fields ? { fields } : {}), ...(current !== undefined ? { current } : {}), ...(requestId ? { requestId } : {}) },
+  }
   res.status(status).json(body)
 }
 
@@ -43,7 +52,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
 
     if (error instanceof HttpError) {
       if (error.retryAfterSeconds !== undefined) res.set('Retry-After', String(error.retryAfterSeconds))
-      send(res, error.status, error.code, error.message, error.fields ? { ...error.fields } : undefined)
+      send(res, error.status, error.code, error.message, error.fields ? { ...error.fields } : undefined, error.current)
       return
     }
 
