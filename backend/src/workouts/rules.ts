@@ -6,33 +6,15 @@
  * See docs/workout-architecture.md for the reasoning behind each limit.
  */
 import { hasLoneSurrogate } from '../auth/validation.js'
+import { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, type Equipment, type Loading, type LoadType, type MuscleGroup } from './vocabulary.js'
 
-/** The eight muscle groups of the exercise library. */
-export const MUSCLE_GROUPS = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'legs', 'abs', 'forearms'] as const
-export type MuscleGroup = (typeof MUSCLE_GROUPS)[number]
-
-export const EQUIPMENT = ['barbell', 'dumbbell', 'cable', 'machine', 'smith-machine', 'ez-bar', 'kettlebell', 'band', 'bodyweight', 'other'] as const
-export type Equipment = (typeof EQUIPMENT)[number]
-
-/**
- * `external`: the load is the weight entered (barbell, dumbbells, machine).
- * `bodyweight`: the body is the load; `weightKg` is optional *added* weight. Body weight itself is
- * never multiplied into volume (product owner decision, 25 Nov 2026).
- */
-export const LOAD_TYPES = ['external', 'bodyweight'] as const
-export type LoadType = (typeof LOAD_TYPES)[number]
+// The catalog vocabulary lives in the import-free ./vocabulary.ts (shared with the frontend, FIT-32).
+export { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS }
+export type { Equipment, Loading, LoadType, MuscleGroup }
 
 /** Initial release: normal (working) and warm-up sets. Drop, failure and superset sets come later. */
 export const SET_TYPES = ['normal', 'warmup'] as const
 export type SetType = (typeof SET_TYPES)[number]
-
-/**
- * How a set's weight and repetitions are entered, and how its volume is counted (FIT-31, extending
- * FIT-30). Stored on every routine item and session exercise, so history keeps the convention it
- * was recorded with. See loadingConvention below and docs/workout-architecture.md, section 9.
- */
-export const LOADING_MODES = ['bilateral', 'paired', 'unilateral'] as const
-export type Loading = (typeof LOADING_MODES)[number]
 
 /** Equipment that comes as one implement per hand. A single dumbbell held in both hands is `bilateral`. */
 export const PAIRED_EQUIPMENT: readonly Equipment[] = ['dumbbell', 'cable', 'kettlebell', 'band']

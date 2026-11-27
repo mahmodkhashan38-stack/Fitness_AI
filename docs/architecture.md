@@ -210,10 +210,10 @@ are created only when a real endpoint exists, and stay small and typed:
 
 ```ts
 import { apiClient } from '@/services/api/client'
-import type { Workout } from '@/types/models/workout'
+import type { NutritionEntry } from '@/types/models/nutrition'
 
-export function listWorkouts(range: { from?: string }, signal?: AbortSignal): Promise<Workout[]> {
-  return apiClient.get('/workouts', { query: range, signal, parse: parseWorkouts })
+export function listNutritionEntries(range: { from?: string }, signal?: AbortSignal): Promise<NutritionEntry[]> {
+  return apiClient.get('/nutrition-entries', { query: range, signal, parse: parseNutritionEntries })
 }
 ```
 
@@ -368,12 +368,14 @@ so it never reaches production.
 ## 5. Domain models
 
 `src/types/models/` holds preliminary frontend contracts (not final backend schemas):
-`User`, `Workout` / `Exercise` / `ExerciseSet`, `NutritionEntry`, `BodyMeasurement`, `CoachMessage`.
+`User`, `NutritionEntry`, `BodyMeasurement`, `CoachMessage`. Workout types are not preliminary any
+more: the exercise catalog and its vocabulary come from the backend's import-free files through
+`@/constants/exercise-catalog` (FIT-32), and the workout API types arrive with the workout API tasks.
 
 - Units are canonical metric and explicit in field names: `weightKg`, `heightCm`,
   `caloriesKcal`, `proteinG`. Convert for display only.
 - Dates: `IsoDate` (`YYYY-MM-DD`) for calendar days, `IsoDateTime` for instants.
-- Import models from their file, e.g. `import type { Workout } from '@/types/models/workout'`.
+- Import models from their file, e.g. `import type { NutritionEntry } from '@/types/models/nutrition'`.
 
 ## 6. Testing
 

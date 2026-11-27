@@ -64,6 +64,17 @@
   --fa-chart-4: #c26a06;
   --fa-chart-5: #7c3aed;
 
+  /* Muscle diagrams (FIT-32). Primary: solid. Secondary: stripes of the primary colour on a tint,
+     so it never depends on a shade alone. Selected: an outline on a halo. Primary and stripes are
+     ≥ 6:1 against inactive muscles; the outline is ≥ 9:1 against its halo. */
+  --fa-muscle-body: #c9d3c4;
+  --fa-muscle-idle: #e3e9df;
+  --fa-muscle-primary: #35590a; /* deep lime: readable on light surfaces */
+  --fa-muscle-secondary: #cfe6a8;
+  --fa-muscle-secondary-stripe: #35590a;
+  --fa-muscle-selected: #18221a;
+  --fa-muscle-halo: #ffffff;
+
   /* Elevation */
   --fa-shadow-card: 0 1px 2px rgb(24 34 26 / 0.04), 0 1px 3px rgb(24 34 26 / 0.06);
   --fa-shadow-elevated: 0 4px 12px -2px rgb(24 34 26 / 0.08), 0 2px 4px rgb(24 34 26 / 0.04);
@@ -115,6 +126,14 @@
   --fa-chart-3: #6cb4ff;
   --fa-chart-4: #f6ad55;
   --fa-chart-5: #c3a1f7;
+
+  --fa-muscle-body: #232b26;
+  --fa-muscle-idle: #3a453e;
+  --fa-muscle-primary: #b5ed59;
+  --fa-muscle-secondary: #3f5228;
+  --fa-muscle-secondary-stripe: #b5ed59;
+  --fa-muscle-selected: #f5f7f4;
+  --fa-muscle-halo: #0b0f0e;
 
   --fa-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --fa-shadow-elevated: 0 8px 20px -4px rgb(0 0 0 / 0.45);

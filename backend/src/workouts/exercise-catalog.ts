@@ -19,6 +19,7 @@ import {
   type LoadType,
   type MuscleGroup,
 } from './rules.js'
+import { MUSCLES, type Muscle } from './vocabulary.js'
 
 /** Bumped when the catalog content changes in a way clients should notice (not for wording edits). */
 export const CATALOG_VERSION = 1
@@ -26,33 +27,9 @@ export const CATALOG_VERSION = 1
 export const CATALOG_SIZE = 80
 export const EXERCISES_PER_GROUP = 10
 
-/** Individual muscles used for primary and secondary classification. */
-export const MUSCLES = [
-  'upper-chest',
-  'chest',
-  'front-delts',
-  'side-delts',
-  'rear-delts',
-  'lats',
-  'upper-back',
-  'traps',
-  'lower-back',
-  'biceps',
-  'brachialis',
-  'brachioradialis',
-  'triceps',
-  'forearm-flexors',
-  'forearm-extensors',
-  'abs',
-  'obliques',
-  'hip-flexors',
-  'quads',
-  'hamstrings',
-  'glutes',
-  'adductors',
-  'calves',
-] as const
-export type Muscle = (typeof MUSCLES)[number]
+// The muscle list lives in the import-free ./vocabulary.ts (shared with the frontend, FIT-32).
+export { MUSCLES }
+export type { Muscle }
 
 /** Bodyweight exercises: weight is the optional added load; body weight itself never counts (FIT-30). */
 export const BODYWEIGHT_EQUIPMENT: readonly Equipment[] = ['bodyweight', 'other']

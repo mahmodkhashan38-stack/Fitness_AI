@@ -20,6 +20,9 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
+        // The exercise catalog's import-free files (FIT-32), shared with the backend. Only
+        // vocabulary.ts and exercise-catalog-data.ts may be imported (enforced by eslint).
+        '@catalog': fileURLToPath(new URL('./backend/src/workouts', import.meta.url)),
       },
     },
     // Development only: forward /api to the local backend so the browser talks to one origin

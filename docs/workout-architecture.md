@@ -220,7 +220,9 @@ until the server confirms it. A keepalive request can also simply be dropped by 
 ## 9. Exercise catalog (FIT-31, WM-2)
 
 Code: `backend/src/workouts/exercise-catalog-data.ts` (the data: 80 entries, no imports, so the frontend can
-import the same file) and `backend/src/workouts/exercise-catalog.ts` (types, validation, lookups, search,
+import the same file), `backend/src/workouts/vocabulary.ts` (the shared lists: muscle groups, the 23
+muscles, equipment, load types, loading modes; no imports, re-exported unchanged by `rules.ts` and
+`exercise-catalog.ts`; FIT-32) and `backend/src/workouts/exercise-catalog.ts` (types, validation, lookups, search,
 statistics). Loading rules: `backend/src/workouts/rules.ts`; trusted item metadata: `exercise-snapshot.ts`; records:
 `records.ts`. Tests: `backend/tests/exercise-catalog.test.ts`, `exercise-catalog-compat.test.ts`, `workout-loading.test.ts`.
 
@@ -286,3 +288,9 @@ it means (`loadingConvention` in `workouts/rules.ts`):
 **Migration.** None needed. Production runs `origin/main` (`ad56e94`), which has no workout collections or code;
 the FIT-30 models (`2094b39`) have never been pushed or deployed, so no stored document lacks `loading` and no stored
 summary has the old `reps` field.
+
+**Frontend (FIT-32).** The browser imports only `vocabulary.ts` and `exercise-catalog-data.ts`, through the
+`@catalog` alias, in `src/constants/exercise-catalog.ts` (eslint and a unit test enforce it), so the catalog has
+one source and no backend runtime code reaches the bundle. The muscle diagrams are in `src/components/muscle-map/`
+(artwork: `docs/asset-licenses.md`).
+

@@ -18,7 +18,8 @@
 
     /* Path alias (mirrored in vite.config.ts) */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@catalog/*": ["./backend/src/workouts/*"]
     },
 
     /* Type checking */

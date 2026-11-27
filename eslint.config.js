@@ -24,12 +24,22 @@ const RELATIVE_PARENT = {
   message: 'Use the "@/" alias for imports outside the current folder.',
 }
 
+/*
+ * The exercise catalog is shared with the backend (FIT-32). The browser may import only its two
+ * import-free files, never backend runtime code.
+ */
+const CATALOG_FILES_ONLY = {
+  group: ['@catalog/*', '!@catalog/vocabulary', '!@catalog/exercise-catalog-data'],
+  message: 'Only @catalog/vocabulary and @catalog/exercise-catalog-data may be imported (no backend runtime code in the browser).',
+}
+
 const restrict = (bannedLayers, extraGroups = []) => ({
   'no-restricted-imports': [
     'error',
     {
       patterns: [
         RELATIVE_PARENT,
+        CATALOG_FILES_ONLY,
         ...(bannedLayers.length
           ? [
               {

@@ -1,4 +1,5 @@
 import { EXPERIENCE_LEVEL_OPTIONS, GOAL_OPTIONS, PROFILE_FIELDS, PROFILE_LIMITS, SEX_OPTIONS } from '@/constants/fitness-profile'
+import { APP_LOCALE } from '@/constants/locale'
 import type {
   ExperienceLevel,
   FitnessGoal,
@@ -190,7 +191,7 @@ export function changedProfileFields(stored: FitnessProfile, values: FitnessProf
   return changes as FitnessProfileUpdate
 }
 
-const formatNumber = (value: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)
+const formatNumber = (value: number) => new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 1 }).format(value)
 
 /** Human-readable values for summaries (review step, profile page). */
 export function describeProfile(profile: FitnessProfileInput | FitnessProfile): Record<FitnessProfileField, string> {

@@ -12,7 +12,7 @@
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
     "noEmit": true,
-    "paths": { "@/*": ["./src/*"] },
+    "paths": { "@/*": ["./src/*"], "@catalog/*": ["./backend/src/workouts/*"] },
 
     "strict": true,
     "noUnusedLocals": true,
