@@ -37,6 +37,11 @@ export interface CustomExercise {
    * never compare different loadings (rules.ts, recordKey).
    */
   loading: Loading
+  /**
+   * Incremented by every saved change (FIT-33). An update names the revision the client last saw,
+   * so a stale edit gets 409 instead of overwriting a change it never saw (no lost updates).
+   */
+  revision: number
   createdAt: Date
   updatedAt: Date
 }
@@ -50,6 +55,7 @@ const customExerciseSchema = new Schema<CustomExercise>(
     equipment: { type: String, enum: EQUIPMENT },
     loadType: { type: String, enum: LOAD_TYPES, required: true },
     loading: { type: String, enum: LOADING_MODES, required: true },
+    revision: { type: Number, required: true, default: 0, min: 0, validate: { validator: Number.isInteger, message: 'revision must be a whole number' } },
   },
   { timestamps: true, strict: 'throw' },
 )

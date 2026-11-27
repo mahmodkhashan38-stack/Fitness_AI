@@ -673,5 +673,13 @@ accepts bodies up to 10 MB on the upload route only (1 MB elsewhere); raw image 
 | `src/services/api/weight-entries.ts`, `features/account/useWeightHistory.ts` | Client contract and state |
 | `features/account/WeightHistoryCard.tsx`, `WeightChart.tsx`, `SecurityCard.tsx` | Profile page cards |
 
+### Custom exercises (FIT-33, WM-4)
+
+| Path | Responsibility |
+|---|---|
+| `backend/src/workouts/custom-exercise-validation.ts` | Request validation (shared rules from `workouts/rules.ts`) |
+| `backend/src/services/custom-exercise-service.ts`, `routes/custom-exercises.ts` | `GET`/`POST /api/users/me/custom-exercises`, `PATCH`/`DELETE …/:id`; limit, duplicate names, revisions |
+| `src/services/api/custom-exercises.ts`, `src/types/custom-exercise.ts` | Client contract (no UI yet) |
+
 Future modules read the profile through `getFitnessProfile(userId)` (or the API) with the session's user id;
 fitness endpoints should answer `409 ONBOARDING_REQUIRED` when it is missing.

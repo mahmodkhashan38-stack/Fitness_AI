@@ -40,8 +40,42 @@ allowed, no other control characters.
 | `equipment?` | `barbell`, `dumbbell`, `cable`, `machine`, `smith-machine`, `ez-bar`, `kettlebell`, `band`, `bodyweight`, `other` |
 | `loadType` | `external` or `bodyweight` |
 | `loading` | `bilateral`, `paired` or `unilateral` (FIT-31, section 9); paired needs an external load and, if equipment is set, dumbbell, cable, kettlebell or band. May be changed later: history keeps the loading it was recorded with. |
+| `revision` | whole number ≥ 0, default 0; incremented by every saved change (FIT-33) |
 
 Deleting one removes it from the library only (routines keep their copied name; history is untouched).
+
+**API (FIT-33, WM-4):** `GET`/`POST /api/users/me/custom-exercises`, `PATCH`/`DELETE /api/users/me/custom-exercises/:id`.
+
+- **Responses:**
+  - `GET` returns `{ exercises }`, sorted by name.
+  - `POST` returns `201` with the exercise.
+  - `PATCH` returns `200` with the exercise.
+  - `DELETE` returns `204`.
+  - An exercise is `id`, `name`, `muscleGroup?`, `equipment?`, `loadType`, `loading`, `revision`, `createdAt` and `updatedAt`. `userId` and `nameKey` are never returned.
+- **Input:**
+  - Only the editable fields are accepted; any other key is `400`.
+  - Optional fields (`muscleGroup`, `equipment`) can be omitted or set to `null` (not set) on create. On update, omitted means unchanged and `null` clears the field.
+  - Required fields can't be `null`.
+  - An update must change at least one field (`400` otherwise) and carry the `revision` it is based on.
+  - An update that sets the current values writes nothing and keeps the revision.
+- **Loading combination:** checked on the result of an update (stored exercise plus changes), so changing one field can't make the others invalid.
+- **Errors:**
+  - `400 VALIDATION_FAILED` with per-field messages.
+  - `404 CUSTOM_EXERCISE_NOT_FOUND`: also for another user's id or a malformed id.
+  - `409 CUSTOM_EXERCISE_EXISTS`: the same name, case- and compatibility-insensitive (unique index, also under concurrent creates).
+  - `409 CUSTOM_EXERCISE_LIMIT`: already 200.
+  - `409 CUSTOM_EXERCISE_CONFLICT`: stale `revision`.
+- **Concurrency:**
+  - Creates and updates run in a transaction that first calls `lockAccountForWrite`. Concurrent writes for one user conflict on the user document and retry, so:
+    - the limit is counted reliably (with 199 stored, exactly one of several concurrent creates succeeds)
+    - two updates from the same revision can't both win, so there are no lost updates and no invalid loading combinations
+    - nothing is written after an account deletion (`401`).
+  - Delete needs no lock: it can't create data.
+- **Saving:**
+  - Updates load the document by `_id` and `userId` and call `save()`; query updates are never used.
+  - A model validation error is `400` with a generic message per field.
+  - A `GuardedWriteError` is a server bug (`500`).
+- **Loading changes:** routines and history keep their copies; personal records restart under the new `recordKey`. The library UI must say so before saving (later UI task).
 
 ### `workoutroutines`
 
