@@ -16,6 +16,7 @@ import {
 import { requestId } from './middleware/request-id.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createCustomExercisesRouter } from './routes/custom-exercises.js'
+import { createWorkoutRoutinesRouter } from './routes/workout-routines.js'
 import { createFitnessProfileRouter } from './routes/fitness-profile.js'
 import { createHealthRouter } from './routes/health.js'
 import { createProfileImagesRouter, PROFILE_IMAGE_UPLOAD_ROUTE } from './routes/profile-images.js'
@@ -104,6 +105,7 @@ export function createApp({
   app.use('/api', createFitnessProfileRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
   app.use('/api', createWeightEntriesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
   app.use('/api', createCustomExercisesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
+  app.use('/api', createWorkoutRoutinesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
   app.use(
     '/api',
     createProfileImagesRouter({

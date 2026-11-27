@@ -87,6 +87,40 @@ Deleting one removes it from the library only (routines keep their copied name; 
 | `revision` | whole number ≥ 0, default 0 |
 | `lastPerformedAt?` | Date |
 
+**API (FIT-34, WM-5):** under `/api/users/me/workout-routines`:
+- `GET` returns `{ routines }`: `id`, `name`, `exerciseCount`, `revision`, `lastPerformedAt?` and `updatedAt`, most recently changed first.
+- `POST` returns `201` with the routine.
+- `GET /:id` returns the routine.
+- `PUT /:id` replaces it in full and returns `200`.
+- `DELETE /:id` returns `204`.
+- `POST /:id/duplicate` returns `201` with the new routine.
+
+`userId` is never returned. Clients never set `lastPerformedAt`; FIT-39 sets it.
+
+- **Request:**
+  - `name` and `exercises`, plus `revision` on `PUT`. Strict keys at every level.
+  - Each item has only `itemId`, `source`, `exerciseId`, `restSeconds`, `notes?` and `sets`. Each set has `setId`, `type`, `minReps`, `maxReps` and `weightKg?`; `null` means no target weight.
+  - Client-sent exercise metadata (`name`, `muscleGroup`, `equipment`, `loadType`, `loading`) is `400`.
+  - Field errors are keyed by path, e.g. `exercises.2.sets.0.maxReps`.
+- **Metadata:** built by the server.
+  - A new catalog item comes from the current catalog. An unknown id is `400`.
+  - A new custom item comes from the user's own custom exercise, found by `_id` and `userId`. A foreign or unknown id is `400`.
+  - An `itemId` already stored keeps its stored snapshot, even if the custom exercise was renamed or deleted since. Sending another exercise for it is `400` ("add it as a new item").
+- **Replacing:** in a transaction that first calls `lockAccountForWrite`, the routine is loaded by `_id` and `userId`, the revision checked, the items applied, `revision` incremented and the document `save()`d.
+  - A stale revision is `409 ROUTINE_REVISION_CONFLICT` with the current routine in `error.current`.
+  - A replacement that changes nothing writes nothing and keeps the revision.
+  - Routines stored without `revision` read as 0.
+- **Create and duplicate:** in the same kind of transaction. The 50-routine limit is counted inside it (`409 ROUTINE_LIMIT`; concurrent creates can't pass it).
+- **Duplicate:** a new, independent document: name "… (copy)" (shortened to fit 60 characters), fresh item and set ids, revision 0, no `lastPerformedAt`.
+  - Catalog items are rebuilt from the current catalog. An exercise the catalog no longer has is `409 ROUTINE_EXERCISE_UNAVAILABLE` with the affected paths; items are never dropped.
+  - Custom items are rebuilt from the current custom exercise, or keep the stored snapshot if it was deleted.
+- **Errors:**
+  - `404 ROUTINE_NOT_FOUND`: also for another user's id or a malformed id.
+  - Model validation errors are `400 VALIDATION_FAILED` with friendly FIT-31 messages, and never echo values.
+  - A `GuardedWriteError` is `500`.
+- **Deleting** a routine never changes a session.
+- **Payload:** the largest request (30 exercises, 150 sets, every string at its longest) measures 48 KB raw and 75 KB with all non-ASCII `\u`-escaped, under the 100 KB limit (`tests/workout-routines.test.ts`).
+
 **Exercise snapshot** (routine items and session exercises): `itemId`, `source` (`catalog` or `custom`),
 `exerciseId` (catalog: `<group>.<slug>`, ≤ 80 characters; custom: an ObjectId), `name` (copied when added),
 `muscleGroup?`, `equipment?`, `loadType`, `loading` (FIT-31: required; see section 9 for the rules that keep it
@@ -179,6 +213,8 @@ Indexes are created at start-up (`createIndexes`, as for the existing collection
 **Revisions (optimistic concurrency):** routines and sessions carry `revision`. A write is conditional on the
 revision the client last saw: `updateOne({ _id, userId, revision }, { …, $inc: { revision: 1 } })`. `modifiedCount
 0` means another device saved first (409 with the current document, WM-5/WM-10). Tested at model level.
+Writes that change `exercises` (routine `PUT` and duplicate, FIT-34) instead load the document by `_id`, `userId` and
+revision and `save()` it inside a `lockAccountForWrite` transaction (FIT-31); concurrent writers conflict and retry.
 
 ## 6. Account deletion and concurrent writes
 
