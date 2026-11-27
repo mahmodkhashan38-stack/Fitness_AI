@@ -18,8 +18,9 @@ These rules are permanent. They apply to every session in this repository.
 
 ## Current status (update when it changes)
 
-- FIT-32 (muscle diagram SVG): Done. Committed locally as `5050891` (not pushed).
-- Development resumed 27 Nov 2026. FIT-27 (CI) is In Progress until the GitHub CI run is verified.
-- Node.js standardisation and npm install-script approvals are deferred to FIT-27. Until then, don't change `.node-version`, `engines`, Render configuration, script approvals, dependencies or npm security settings.
-- Don't start FIT-33 or any other task without explicit approval.
-- Pushing `main` auto-deploys (Render for `backend/**`, Cloudflare Workers Builds for the app). Check `docs/ci.md` before any push.
+- FIT-32 (muscle diagram SVG) and FIT-27 (CI) are Done and on `main`.
+- `main` is PR-only: the "Protect main" ruleset requires the three CI checks (frontend, backend, end-to-end), up-to-date branches and a pull request; force pushes and deletion are blocked.
+- FIT-33 (custom exercises API) is In Progress on branch `fit-33-custom-exercises`.
+- Node.js standardisation and npm install-script approvals are tracked in FIT-47 (due 31 Mar 2027). Until then, don't change `.node-version`, `engines`, Render configuration, script approvals, dependencies or npm security settings.
+- Merging into `main` auto-deploys (Render for `backend/**`, Cloudflare Workers Builds for the app). Check `docs/ci.md` before any push or merge.
+- Don't start another task without explicit approval.
