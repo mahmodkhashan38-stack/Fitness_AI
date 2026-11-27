@@ -5,6 +5,7 @@ import ErrorFallback from '@/components/feedback/ErrorFallback'
 import { BodyMetricsFields, GoalField, TrainingPreferencesFields } from '@/components/fitness/FitnessProfileFields'
 import { Alert, Button, Card, EmptyState, Skeleton, ThemeToggle } from '@/components/ui'
 import { EXPERIENCE_LEVEL_OPTIONS, GOAL_OPTIONS, PROFILE_FIELD_LABELS } from '@/constants/fitness-profile'
+import { APP_LOCALE } from '@/constants/locale'
 import { ROUTES } from '@/constants/routes'
 import { ProfileHeader } from '@/features/account/ProfileHeader'
 import ProfileSectionCard, { SummaryList } from '@/features/account/ProfileSectionCard'
@@ -24,7 +25,7 @@ type SectionId = 'personal' | 'body' | 'goals' | 'training'
 
 const memberSince = (iso: string) => {
   const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(date)
+  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(APP_LOCALE, { month: 'long', year: 'numeric' }).format(date)
 }
 
 /**

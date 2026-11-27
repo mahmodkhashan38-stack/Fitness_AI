@@ -9,6 +9,7 @@ import {
   ProgressSection,
 } from '@/dev/design-system/sections/FeedbackSection'
 import { FormsSection } from '@/dev/design-system/sections/FormsSection'
+import { MuscleMapSection } from '@/dev/design-system/sections/MuscleMapSection'
 import { ColorsSection, SpacingSection, TypographySection } from '@/dev/design-system/sections/FoundationsSection'
 import { OrganizationSection } from '@/dev/design-system/sections/OrganizationSection'
 import { ThemeSection } from '@/dev/design-system/sections/ThemeSection'
@@ -27,6 +28,7 @@ const contents = [
   { id: 'loading', label: 'Loading' },
   { id: 'empty-states', label: 'Empty states' },
   { id: 'dialogs', label: 'Dialog' },
+  { id: 'muscle-diagrams', label: 'Muscle diagrams' },
 ] as const
 
 /**
@@ -81,6 +83,7 @@ function DesignSystemPage() {
       <LoadingSection />
       <EmptyStatesSection />
       <DialogSection />
+      <MuscleMapSection />
     </div>
   )
 }

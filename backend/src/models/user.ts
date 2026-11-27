@@ -12,6 +12,12 @@ export interface User {
   avatar?: ProfileImageRef
   /** Profile cover (wide banner). Absent until one is uploaded. */
   cover?: ProfileImageRef
+  /**
+   * Internal write-guard counter (FIT-30): transactions that create workout data increment it first,
+   * so they conflict with a concurrent account deletion instead of leaving orphaned documents (see
+   * services/account-write-guard.ts). Never returned by the API; absent until the first such write.
+   */
+  writeGuard?: number
   createdAt: Date
   updatedAt: Date
 }
@@ -38,6 +44,7 @@ const userSchema = new Schema<User>(
     name: { type: String, required: true, trim: true, maxlength: NAME_MAX_LENGTH },
     avatar: { type: imageRefSchema, required: false },
     cover: { type: imageRefSchema, required: false },
+    writeGuard: { type: Number, select: false },
   },
   { timestamps: true, strict: 'throw' },
 )

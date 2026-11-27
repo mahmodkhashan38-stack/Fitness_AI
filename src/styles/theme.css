@@ -160,6 +160,14 @@
   --color-info: var(--fa-info);
   --color-info-subtle: var(--fa-info-subtle);
 
+  --color-muscle-body: var(--fa-muscle-body);
+  --color-muscle-idle: var(--fa-muscle-idle);
+  --color-muscle-primary: var(--fa-muscle-primary);
+  --color-muscle-secondary: var(--fa-muscle-secondary);
+  --color-muscle-secondary-stripe: var(--fa-muscle-secondary-stripe);
+  --color-muscle-selected: var(--fa-muscle-selected);
+  --color-muscle-halo: var(--fa-muscle-halo);
+
   --color-chart-1: var(--fa-chart-1);
   --color-chart-2: var(--fa-chart-2);
   --color-chart-3: var(--fa-chart-3);

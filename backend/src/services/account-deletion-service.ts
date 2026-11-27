@@ -2,10 +2,13 @@ import mongoose from 'mongoose'
 import { verifyPassword } from '../auth/password.js'
 import { hasLoneSurrogate, type AccountDeletionInput } from '../auth/validation.js'
 import { ImageStorageError, type ImageStore } from '../images/storage.js'
+import { CustomExerciseModel } from '../models/custom-exercise.js'
 import { FitnessProfileModel } from '../models/fitness-profile.js'
 import { SessionModel } from '../models/session.js'
 import { UserModel } from '../models/user.js'
 import { WeightEntryModel } from '../models/weight-entry.js'
+import { WorkoutRoutineModel } from '../models/workout-routine.js'
+import { WorkoutSessionModel } from '../models/workout-session.js'
 import { HttpError } from '../utils/http-error.js'
 import type { Logger } from '../utils/logger.js'
 import type { AuthenticatedSession } from './auth-service.js'
@@ -16,7 +19,9 @@ const WRONG_PASSWORD = () =>
 
 /**
  * Deletes the account and everything stored for it: the user, the fitness profile, the weight
- * history and every session (all devices are signed out), in one transaction. Profile images are
+ * history, the workout data (custom exercises, routines, active and completed workouts; FIT-30)
+ * and every session (all devices are signed out), in one transaction. Workout writes racing the
+ * deletion can't leave orphans: see services/account-write-guard.ts. Profile images are
  * deleted from storage afterwards; if that fails, the account is still gone and the leftover files
  * (under users/<id>/, reachable by nobody) are logged for cleanup.
  */
@@ -37,6 +42,9 @@ export async function deleteAccount(
     if (deleted.deletedCount !== 1) throw WRONG_PASSWORD()
     await FitnessProfileModel.deleteMany({ userId }, { session })
     await WeightEntryModel.deleteMany({ userId }, { session })
+    await CustomExerciseModel.deleteMany({ userId }, { session })
+    await WorkoutRoutineModel.deleteMany({ userId }, { session })
+    await WorkoutSessionModel.deleteMany({ userId }, { session })
     await SessionModel.deleteMany({ userId }, { session })
   })
   logger.info('Account deleted', { userId: userId.toString() })

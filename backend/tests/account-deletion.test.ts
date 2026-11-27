@@ -1,15 +1,21 @@
+import mongoose from 'mongoose'
 import sharp from 'sharp'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parseAccountDeletion } from '../src/auth/validation.js'
 import { FitnessProfileModel } from '../src/models/fitness-profile.js'
 import { SessionModel } from '../src/models/session.js'
-import { UserModel } from '../src/models/user.js'
+import { toPublicUser, UserModel } from '../src/models/user.js'
 import { WeightEntryModel } from '../src/models/weight-entry.js'
+import { CustomExerciseModel } from '../src/models/custom-exercise.js'
+import { WorkoutRoutineModel } from '../src/models/workout-routine.js'
+import { WorkoutSessionModel } from '../src/models/workout-session.js'
+import { lockAccountForWrite } from '../src/services/account-write-guard.js'
 import type { Logger } from '../src/utils/logger.js'
 import { APP_ORIGIN, createClient, validRegistration, type TestClient } from './support/client.js'
 import { createMemoryImageStore } from './support/image-store.js'
 import { startTestDatabase } from './support/mongo.js'
 import { startTestApp, type RunningServer } from './helpers.js'
+import { at, doneSet, routineData, sessionData, sessionExercise } from './support/workouts.js'
 
 const generous = { windowMs: 60_000, limit: 10_000 }
 const PASSWORD = 'correct horse battery staple'
@@ -146,5 +152,100 @@ describe('DELETE /api/users/me', () => {
     expect(await UserModel.countDocuments()).toBe(0)
     expect(logLines.join('\n')).toMatch(/profile images could not be removed from storage.*users\/[0-9a-f]{24}\//)
     expect(logLines.join('\n')).not.toMatch(/correct horse/)
+  })
+})
+
+describe('account deletion and workout data (FIT-30)', () => {
+  const userIdOf = async (email: string) => (await UserModel.findOne({ email }).lean())!._id
+
+  async function addWorkoutData(userId: mongoose.Types.ObjectId) {
+    await CustomExerciseModel.create({ userId, name: 'Landmine Press', loadType: 'external', loading: 'bilateral' })
+    await WorkoutRoutineModel.create(routineData(userId))
+    await WorkoutSessionModel.create(sessionData(userId, { status: 'completed', finishedAt: at(5), exercises: [sessionExercise([doneSet(1, 2)])] }))
+    await WorkoutSessionModel.create(sessionData(userId))
+  }
+  const workoutCounts = (userId: mongoose.Types.ObjectId) =>
+    Promise.all([CustomExerciseModel, WorkoutRoutineModel, WorkoutSessionModel].map((model) => (model as typeof CustomExerciseModel).countDocuments({ userId })))
+
+  it("deletes the user's custom exercises, routines and active and completed workouts, and nobody else's", async () => {
+    const alex = await signUp(running, 'alex@example.com')
+    await signUp(running, 'sam@example.com')
+    const [alexId, samId] = [await userIdOf('alex@example.com'), await userIdOf('sam@example.com')]
+    await addWorkoutData(alexId)
+    await addWorkoutData(samId)
+    expect(await workoutCounts(alexId)).toEqual([1, 1, 2])
+
+    expect((await deleteAccount(alex, { password: PASSWORD })).status).toBe(204)
+    expect(await workoutCounts(alexId)).toEqual([0, 0, 0])
+    expect(await workoutCounts(samId)).toEqual([1, 1, 2])
+  })
+
+  it('a workout write that locked the account first is committed, then removed by the deletion (no orphans)', async () => {
+    const alex = await signUp(running, 'alex@example.com')
+    const alexId = await userIdOf('alex@example.com')
+    const session = await mongoose.startSession()
+    session.startTransaction()
+    await lockAccountForWrite(alexId, session)
+    await WorkoutRoutineModel.create([routineData(alexId)], { session })
+
+    const deletion = deleteAccount(alex, { password: PASSWORD })
+    let deletionFinished = false
+    void deletion.then(() => (deletionFinished = true))
+    // Let the deletion verify the password and reach its transaction while the write is still open:
+    // it conflicts on the user document and keeps retrying instead of committing around the write.
+    await new Promise((resolve) => setTimeout(resolve, 1_500))
+    expect(deletionFinished).toBe(false)
+    await session.commitTransaction()
+    await session.endSession()
+
+    expect((await deletion).status).toBe(204)
+    expect(await UserModel.countDocuments({ _id: alexId })).toBe(0)
+    expect(await workoutCounts(alexId)).toEqual([0, 0, 0])
+  })
+
+  it('a workout write after the deletion is refused (401) and creates nothing', async () => {
+    const alex = await signUp(running, 'alex@example.com')
+    const alexId = await userIdOf('alex@example.com')
+    expect((await deleteAccount(alex, { password: PASSWORD })).status).toBe(204)
+
+    const session = await mongoose.startSession()
+    await expect(
+      session.withTransaction(async () => {
+        await lockAccountForWrite(alexId, session)
+        await WorkoutRoutineModel.create([routineData(alexId)], { session })
+      }),
+    ).rejects.toMatchObject({ status: 401, code: 'UNAUTHENTICATED' })
+    await session.endSession()
+    expect(await workoutCounts(alexId)).toEqual([0, 0, 0])
+  })
+
+  it('never exposes the internal write-guard counter in any response that carries the user', async () => {
+    const alex = await signUp(running, 'alex@example.com')
+    const alexId = await userIdOf('alex@example.com')
+    const before = (await UserModel.findById(alexId).lean())!.updatedAt
+    await mongoose.connection.transaction((session) => lockAccountForWrite(alexId, session))
+    await mongoose.connection.transaction((session) => lockAccountForWrite(alexId, session))
+    // The guard is not an account change: updatedAt stays the same.
+    expect((await UserModel.findById(alexId).lean())!.updatedAt).toEqual(before)
+
+    const responses = [
+      await alex.get('/api/auth/me'),
+      await alex.patch('/api/users/me', { name: 'Alex Renamed' }),
+      await alex.get('/api/auth/sessions'),
+      await createClient(running.url).post('/api/auth/login', { email: 'alex@example.com', password: PASSWORD }),
+      await alex.post('/api/auth/password', { currentPassword: PASSWORD, newPassword: 'another long passphrase 42' }),
+    ]
+    for (const response of responses) {
+      expect(response.status).toBeLessThan(300)
+      expect(JSON.stringify(response.body)).not.toMatch(/writeGuard/i)
+      expect(JSON.stringify([...response.headers.entries()])).not.toMatch(/writeGuard/i)
+    }
+    // Excluded from ordinary reads of the user document too; present only when explicitly selected.
+    expect((await UserModel.findById(alexId).lean())!).not.toHaveProperty('writeGuard')
+    expect((await UserModel.findOne({ email: 'alex@example.com' }).lean())!).not.toHaveProperty('writeGuard')
+    const withGuard = (await UserModel.findById(alexId).select('+writeGuard').lean())!
+    expect(withGuard.writeGuard).toBe(2)
+    // The one serializer every user-returning endpoint uses copies an explicit list of fields only.
+    expect(Object.keys(toPublicUser(withGuard, true)).sort()).toEqual(['avatarUrl', 'coverUrl', 'createdAt', 'email', 'id', 'name', 'onboardingCompleted'])
   })
 })

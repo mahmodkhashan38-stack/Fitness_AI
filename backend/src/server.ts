@@ -6,6 +6,9 @@ import { FitnessProfileModel } from './models/fitness-profile.js'
 import { WeightEntryModel } from './models/weight-entry.js'
 import { SessionModel } from './models/session.js'
 import { UserModel } from './models/user.js'
+import { CustomExerciseModel } from './models/custom-exercise.js'
+import { WorkoutRoutineModel } from './models/workout-routine.js'
+import { WorkoutSessionModel } from './models/workout-session.js'
 import { createCloudinaryImageStore } from './images/storage.js'
 import { createLogger } from './utils/logger.js'
 import { createGracefulShutdown } from './utils/shutdown.js'
@@ -58,9 +61,18 @@ async function main(): Promise<void> {
 
   // autoIndex is off in production, so build the indexes the app depends on (unique email,
   // unique session token, session TTL, one fitness profile per user, one weight entry per user per
-  // day) explicitly. Idempotent; needs only readWrite. Existing users and sessions are untouched.
+  // day; FIT-30: one active workout per user, unique start keys and custom exercise names, history
+  // and progress lookups) explicitly. Idempotent; needs only readWrite. Existing data is untouched.
   try {
-    await Promise.all([UserModel.createIndexes(), SessionModel.createIndexes(), FitnessProfileModel.createIndexes(), WeightEntryModel.createIndexes()])
+    await Promise.all([
+      UserModel.createIndexes(),
+      SessionModel.createIndexes(),
+      FitnessProfileModel.createIndexes(),
+      WeightEntryModel.createIndexes(),
+      CustomExerciseModel.createIndexes(),
+      WorkoutRoutineModel.createIndexes(),
+      WorkoutSessionModel.createIndexes(),
+    ])
   } catch (error) {
     logger.error('Startup aborted: could not create database indexes.', { error })
     await disconnectDatabase().catch(() => {})

@@ -1,0 +1,49 @@
+/**
+ * The exercise catalog in the browser (FIT-32). One source of truth: the data and vocabulary are
+ * the backend's own import-free files (backend/src/workouts), imported through the `@catalog`
+ * alias; nothing is copied here. Only these two files may be imported (eslint enforces it), so no
+ * backend runtime code reaches the bundle.
+ */
+import { EXERCISE_CATALOG_DATA } from '@catalog/exercise-catalog-data'
+import {
+  EQUIPMENT,
+  LOAD_TYPES,
+  LOADING_MODES,
+  MUSCLE_GROUPS,
+  MUSCLES,
+  type Equipment,
+  type Loading,
+  type LoadType,
+  type Muscle,
+  type MuscleGroup,
+} from '@catalog/vocabulary'
+
+export { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, MUSCLES }
+export type { Equipment, Loading, LoadType, Muscle, MuscleGroup }
+
+export interface CatalogExercise {
+  readonly id: string
+  readonly name: string
+  readonly group: MuscleGroup
+  readonly primaryMuscles: readonly Muscle[]
+  readonly secondaryMuscles: readonly Muscle[]
+  readonly equipment: Equipment
+  readonly loadType: LoadType
+  readonly loading: Loading
+  readonly instructions: string
+  readonly aliases: readonly string[]
+  readonly illustration: { readonly src: string; readonly license: string; readonly author: string } | null
+}
+
+/** Typed against the vocabulary: a value outside it fails the frontend typecheck too. */
+export const EXERCISE_CATALOG: readonly CatalogExercise[] = EXERCISE_CATALOG_DATA
+
+const BY_ID: ReadonlyMap<string, CatalogExercise> = new Map(EXERCISE_CATALOG.map((exercise) => [exercise.id, exercise]))
+
+export function getCatalogExercise(id: string): CatalogExercise | undefined {
+  return BY_ID.get(id)
+}
+
+export function catalogExercisesInGroup(group: MuscleGroup): CatalogExercise[] {
+  return EXERCISE_CATALOG.filter((exercise) => exercise.group === group)
+}

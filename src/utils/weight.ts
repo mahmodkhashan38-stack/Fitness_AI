@@ -1,4 +1,5 @@
 import { PROFILE_LIMITS } from '@/constants/fitness-profile'
+import { APP_LOCALE } from '@/constants/locale'
 import type { WeightEntry, WeightEntryErrors, WeightEntryFormValues, WeightEntryInput } from '@/types/weight'
 import { parseTypedNumber } from '@/utils/fitness-profile'
 
@@ -11,13 +12,13 @@ export function localDate(date: Date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** "3 Nov 2026" in the user's locale. The day is read as a calendar date, never shifted by time zone. */
+/** "Nov 3, 2026" in the app's English locale. The day is read as a calendar date, never shifted by time zone. */
 export function formatEntryDate(date: string, options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }): string {
   const [year, month, day] = date.split('-').map(Number)
-  return new Intl.DateTimeFormat(undefined, { ...options, timeZone: 'UTC' }).format(new Date(Date.UTC(year!, month! - 1, day!)))
+  return new Intl.DateTimeFormat(APP_LOCALE, { ...options, timeZone: 'UTC' }).format(new Date(Date.UTC(year!, month! - 1, day!)))
 }
 
-export const formatKg = (value: number) => `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} kg`
+export const formatKg = (value: number) => `${new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 1 }).format(value)} kg`
 
 /** Client-side mirror of the API's rules (backend/src/weight); the API stays authoritative. */
 export function validateWeightEntry(values: WeightEntryFormValues, today: string = localDate()): WeightEntryErrors {

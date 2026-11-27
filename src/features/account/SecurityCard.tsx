@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { useNavigate } from 'react-router'
 import { Alert, Badge, Button, Checkbox, Dialog, Input, Skeleton } from '@/components/ui'
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/constants/auth'
+import { APP_LOCALE } from '@/constants/locale'
 import { ROUTES } from '@/constants/routes'
 import ProfileSectionCard from '@/features/account/ProfileSectionCard'
 import { useAuth } from '@/hooks/useAuth'
@@ -14,7 +15,7 @@ import { validatePasswordChange } from '@/utils/password'
 
 const formatTime = (iso: string) => {
   const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(APP_LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
 type SessionsState = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; sessions: SessionInfo[] }
