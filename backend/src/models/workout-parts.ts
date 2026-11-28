@@ -59,8 +59,18 @@ export const restSecondsField = {
   validate: { validator: isValidRestSeconds, message: 'rest must be 0–600 seconds in steps of 5' },
 }
 
-/** Target repetitions of a planned set. */
+/**
+ * Target of a planned set (FIT-49): an exact number of reps, or a rep range stored before FIT-49.
+ *
+ * Expand phase of an expand/contract change, so the release can be rolled back: an exact set is
+ * stored as `reps` *and* mirrored into `minReps = maxReps = reps`, the fields the previous release
+ * requires. The previous release (and a cached previous app) then reads it as an "N–N" range; this
+ * release reads `reps`. A set stored before FIT-49 has only the range and keeps it unchanged (never
+ * converted). Dropping the mirror and the range is the later contract phase.
+ */
 export interface PlannedTarget {
+  /** Exact target reps (FIT-49). Absent: a rep range stored before FIT-49. */
+  reps?: number | null
   minReps: number
   maxReps: number
   weightKg?: number | null
@@ -73,13 +83,25 @@ const plannedReps = {
 }
 
 export const plannedTargetFields = {
+  reps: {
+    type: Number,
+    validate: {
+      validator: (value: unknown) => value === null || value === undefined || isInteger(WORKOUT_LIMITS.plannedReps.min, WORKOUT_LIMITS.plannedReps.max)(value as number),
+      message: 'reps must be a whole number from 1 to 100',
+    },
+  },
   minReps: plannedReps,
   maxReps: plannedReps,
   weightKg: optionalWeightField,
 }
 
-export function checkRepRange(target: PlannedTarget): boolean {
-  return target.maxReps >= target.minReps
+/** Problem with a planned target, by field, or null: the range must be ordered, and an exact set must mirror its reps. */
+export function plannedTargetProblem(target: PlannedTarget): { path: 'maxReps' | 'reps'; message: string } | null {
+  if (target.maxReps < target.minReps) return { path: 'maxReps', message: 'maxReps must not be below minReps' }
+  if (typeof target.reps === 'number' && (target.minReps !== target.reps || target.maxReps !== target.reps)) {
+    return { path: 'reps', message: 'an exact set must store minReps = maxReps = reps' }
+  }
+  return null
 }
 
 /**
