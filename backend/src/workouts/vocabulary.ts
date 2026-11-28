@@ -56,3 +56,31 @@ export const MUSCLES = [
   'calves',
 ] as const
 export type Muscle = (typeof MUSCLES)[number]
+
+/** Initial release: normal (working) and warm-up sets. Drop, failure and superset sets come later. */
+export const SET_TYPES = ['normal', 'warmup'] as const
+export type SetType = (typeof SET_TYPES)[number]
+
+/** Where a routine item or session exercise comes from. */
+export const EXERCISE_SOURCES = ['catalog', 'custom'] as const
+export type ExerciseSource = (typeof EXERCISE_SOURCES)[number]
+
+/**
+ * The routine limits the routine editor checks before saving (FIT-36, FIT-38). The server's
+ * WORKOUT_LIMITS (./rules.ts) uses these same values, so the app and the API apply one set of rules.
+ */
+export const ROUTINE_LIMITS = {
+  /** Routine and exercise names (characters, after normalisation). */
+  nameMaxLength: 60,
+  notesMaxLength: 300,
+  exercisesPerWorkout: 30,
+  setsPerExercise: 20,
+  /** All sets of one routine or session together (keeps the largest request under 100 KB). */
+  setsPerWorkout: 150,
+  plannedReps: { min: 1, max: 100 },
+  /** Kilograms in steps of 0.25 (the smallest common plate pair). */
+  weightKg: { min: 0, max: 1000, step: 0.25 },
+  restSeconds: { min: 0, max: 600, step: 5 },
+  routinesPerUser: 50,
+  customExercisesPerUser: 200,
+} as const

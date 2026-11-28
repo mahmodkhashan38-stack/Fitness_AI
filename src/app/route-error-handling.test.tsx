@@ -67,7 +67,7 @@ describe('route-level error isolation', () => {
     // Navigate with the real sidebar link: the error clears and the new page renders.
     const workoutsLinks = screen.getAllByRole('link', { name: 'Workouts' })
     await act(async () => fireEvent.click(workoutsLinks[0]!))
-    expect(screen.getByRole('heading', { level: 1, name: 'Workouts' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workouts' })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -181,7 +181,7 @@ describe('route-level error isolation', () => {
         await act(async () => {
           await router.navigate(path)
         })
-        expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+        expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy()
         expect(screen.queryByRole('alert')).toBeNull()
       }
     } finally {

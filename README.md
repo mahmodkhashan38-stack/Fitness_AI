@@ -138,13 +138,42 @@ Imports use the `@/` alias for `src/`.
 
 ## Local development
 
+**One-time setup**
+
+1. Frontend: `Copy-Item .env.example .env.local` (repository root). It sets `VITE_API_BASE_URL=/api`. Without it the
+   app sends no API requests, and forms show "Fitness AI isn't connected to its server. VITE_API_BASE_URL is not set…".
+2. Backend: `Copy-Item backend\.env.example backend\.env`, then point `MONGODB_URI` at the **development database**
+   (next section). Never use the production database (`fitness_ai`) or its user locally.
+
 ```bash
-# terminal 1 – API (needs backend/.env with a valid MONGODB_URI to a replica set, e.g. Atlas)
+# terminal 1 – API (backend/.env with MONGODB_URI to the development database, a replica set)
 cd backend && npm ci && npm run dev
 
 # terminal 2 – frontend (repository root, VITE_API_BASE_URL=/api in .env.local)
 npm ci && npm run dev
 ```
+
+### Development database
+
+Local development and manual testing use their own database and their own restricted user, so they can never
+read or change production data:
+
+1. **Atlas → Database Access → Add New Database User:**
+   - Authentication: password; let Atlas generate it and keep it only in your password manager.
+   - Name: e.g. `fitness-ai-dev`.
+   - Privileges: **Specific Privileges** → `readWrite` on database **`fitness_ai_dev`** only (never `fitness_ai`,
+     *readWriteAnyDatabase* or *Atlas admin*).
+   - Optionally restrict it to your IP under *Network Access*, and set a temporary-user expiry.
+2. In the repository root, run `.\scripts\use-dev-database.ps1 -UserName fitness-ai-dev`. The script:
+   - asks for the password as hidden input
+   - writes `MONGODB_URI=…/fitness_ai_dev` to `backend/.env` (git-ignored), on the cluster host already there
+   - removes the previous connection string from that file
+   - never prints the password, and refuses the production database name
+3. Restart the API and check `http://localhost:3000/api/health` (`"database":"connected"`).
+
+Alternative without Atlas: a local `mongod --replSet rs0` (run `rs.initiate()` once) with
+`MONGODB_URI=mongodb://127.0.0.1:27017/fitness_ai_dev?replicaSet=rs0`. Automated tests never use either:
+each test file starts its own throwaway in-memory replica set.
 
 The API needs MongoDB **transactions** (registration, FIT-12) and refuses to start without them. Every Atlas
 cluster, including the free tier, is a replica set and works as is. A local `mongod` must run as a replica set:

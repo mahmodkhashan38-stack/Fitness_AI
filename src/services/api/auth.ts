@@ -163,6 +163,13 @@ export function toAuthFormError<F extends string = AuthField>(
       return { message: 'Fitness AI is taking too long to respond. Please try again.', fields: {} }
     case 'http':
       break
+    case 'config':
+      // No request was sent: the app has no API address. In development, say how to fix it
+      // (the message names only the setting, never a value), instead of a generic error.
+      return {
+        message: import.meta.env.DEV ? `Fitness AI isn’t connected to its server. ${error.message}` : 'Fitness AI isn’t connected to its server. Please try again later.',
+        fields: {},
+      }
     default:
       return { message: 'Something went wrong. Please try again.', fields: {} }
   }

@@ -6,15 +6,25 @@
  * See docs/workout-architecture.md for the reasoning behind each limit.
  */
 import { hasLoneSurrogate } from '../auth/validation.js'
-import { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, type Equipment, type Loading, type LoadType, type MuscleGroup } from './vocabulary.js'
+import {
+  EQUIPMENT,
+  EXERCISE_SOURCES,
+  LOAD_TYPES,
+  LOADING_MODES,
+  MUSCLE_GROUPS,
+  ROUTINE_LIMITS,
+  SET_TYPES,
+  type Equipment,
+  type ExerciseSource,
+  type Loading,
+  type LoadType,
+  type MuscleGroup,
+  type SetType,
+} from './vocabulary.js'
 
-// The catalog vocabulary lives in the import-free ./vocabulary.ts (shared with the frontend, FIT-32).
-export { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS }
-export type { Equipment, Loading, LoadType, MuscleGroup }
-
-/** Initial release: normal (working) and warm-up sets. Drop, failure and superset sets come later. */
-export const SET_TYPES = ['normal', 'warmup'] as const
-export type SetType = (typeof SET_TYPES)[number]
+// The vocabulary and routine limits live in the import-free ./vocabulary.ts (shared with the frontend, FIT-32, FIT-36).
+export { EQUIPMENT, EXERCISE_SOURCES, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, SET_TYPES }
+export type { Equipment, ExerciseSource, Loading, LoadType, MuscleGroup, SetType }
 
 /** Equipment that comes as one implement per hand. A single dumbbell held in both hands is `bilateral`. */
 export const PAIRED_EQUIPMENT: readonly Equipment[] = ['dumbbell', 'cable', 'kettlebell', 'band']
@@ -66,32 +76,19 @@ export function loadingProblem(loading: unknown, loadType: unknown, equipment?: 
   return null
 }
 
-export const EXERCISE_SOURCES = ['catalog', 'custom'] as const
-export type ExerciseSource = (typeof EXERCISE_SOURCES)[number]
-
 export const SESSION_STATUSES = ['active', 'completed'] as const
 export type SessionStatus = (typeof SESSION_STATUSES)[number]
 
 export const WORKOUT_LIMITS = {
-  /** Routine, exercise and workout names (characters, after normalisation). */
-  nameMaxLength: 60,
-  notesMaxLength: 300,
-  customExercisesPerUser: 200,
-  routinesPerUser: 50,
-  exercisesPerWorkout: 30,
-  setsPerExercise: 20,
   /**
-   * All sets of one routine or session together. Keeps the largest possible document, and the
-   * full-document autosave request, under the 100 KB JSON body limit (measured in
+   * Names, notes, routine and set counts, planned reps, weight and rest: shared with the frontend
+   * routine editor through ./vocabulary.ts. `setsPerWorkout` keeps the largest possible document,
+   * and the full-document autosave request, under the 100 KB JSON body limit (measured in
    * tests/workout-sizes.test.ts).
    */
-  setsPerWorkout: 150,
-  plannedReps: { min: 1, max: 100 },
+  ...ROUTINE_LIMITS,
   /** Actual repetitions; 0 records a failed attempt. */
   reps: { min: 0, max: 100 },
-  /** Kilograms in steps of 0.25 (the smallest common plate pair). */
-  weightKg: { min: 0, max: 1000, step: 0.25 },
-  restSeconds: { min: 0, max: 600, step: 5 },
   /** Rest countdown adjustments (the ±15 s buttons add up here). */
   restAdjustSeconds: { min: -600, max: 1800, step: 5 },
   /** A set running longer than this is rejected (a forgotten "Finish Set"). */

@@ -4,6 +4,9 @@ import type { SessionInfo } from '@/types/account-security'
 import type { AuthUser } from '@/types/auth'
 import type { FitnessProfile, FitnessProfileInput } from '@/types/fitness-profile'
 import type { WeightEntry } from '@/types/weight'
+import { getCatalogExercise } from '@/constants/exercise-catalog'
+import type { CustomExercise } from '@/types/custom-exercise'
+import type { RoutineExercise, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
 
 /**
  * A stand-in for the API, so browser tests need no backend. Payloads use the app's own types, so
@@ -26,6 +29,10 @@ export interface MockAccount {
   password?: string
   /** Which profile images exist (the mock serves a stand-in for the processed image). */
   images?: Partial<Record<'avatar' | 'cover', true>>
+  /** FIT-34 workout routines (newest change first). Default: none. */
+  routines?: WorkoutRoutine[]
+  /** FIT-33 custom exercises. Default: none. */
+  customExercises?: CustomExercise[]
 }
 
 export const CURRENT_PASSWORD = 'correct horse battery staple'
@@ -91,6 +98,53 @@ const profile = (overrides: Partial<FitnessProfile> = {}): FitnessProfile => ({
   ...overrides,
 })
 
+let mockIds = 0
+const mockId = (prefix: string) => `${prefix}${(mockIds += 1).toString(16).padStart(24 - prefix.length, '0')}`
+const ROUTINE_TIME = '2026-11-27T10:00:00.000Z'
+
+/** A stored routine as the API builds it: metadata from the catalog or the account's custom exercise. */
+export function storedRoutine(input: RoutineInput, account: Pick<MockAccount, 'customExercises'>, extra: Partial<WorkoutRoutine> = {}): WorkoutRoutine {
+  const exercises = input.exercises.map((item): RoutineExercise => {
+    const catalog = item.source === 'catalog' ? getCatalogExercise(item.exerciseId) : undefined
+    const custom = item.source === 'custom' ? account.customExercises?.find((exercise) => exercise.id === item.exerciseId) : undefined
+    const identity = catalog
+      ? { name: catalog.name, muscleGroup: catalog.group, equipment: catalog.equipment, loadType: catalog.loadType, loading: catalog.loading }
+      : { name: custom?.name ?? 'Unknown', ...(custom?.muscleGroup ? { muscleGroup: custom.muscleGroup } : {}), ...(custom?.equipment ? { equipment: custom.equipment } : {}), loadType: custom?.loadType ?? 'external', loading: custom?.loading ?? 'bilateral' }
+    return { ...item, ...identity }
+  })
+  return { id: mockId('66'), name: input.name, exercises, revision: 0, createdAt: ROUTINE_TIME, updatedAt: ROUTINE_TIME, ...extra }
+}
+
+/** A routine with `count` catalog exercises (3 sets each), for list and editor tests. */
+export function sampleRoutine(name: string, count: number, extra: Partial<WorkoutRoutine> = {}): WorkoutRoutine {
+  const ids = ['chest.barbell-bench-press', 'chest.flat-dumbbell-press', 'chest.push-up', 'back.barbell-row', 'back.lat-pulldown', 'legs.barbell-back-squat']
+  return storedRoutine(
+    {
+      name,
+      exercises: Array.from({ length: count }, (_, index) => ({
+        itemId: `item-${name.length}-${index}`,
+        source: 'catalog' as const,
+        exerciseId: ids[index % ids.length]!,
+        restSeconds: 90,
+        sets: [0, 1, 2].map((s) => ({ setId: `set-${name.length}-${index}-${s}`, type: 'normal' as const, minReps: 8, maxReps: 12, ...(index % 3 === 2 ? {} : { weightKg: 40 + index * 5 }) })),
+      })),
+    },
+    {},
+    extra,
+  )
+}
+
+const summary = (routine: WorkoutRoutine) => ({
+  id: routine.id,
+  name: routine.name,
+  exerciseCount: routine.exercises.length,
+  revision: routine.revision,
+  ...(routine.lastPerformedAt ? { lastPerformedAt: routine.lastPerformedAt } : {}),
+  updatedAt: routine.updatedAt,
+})
+
+
+
 export const ACCOUNTS = {
   /** A complete profile without an experience level (the default for everyone before FIT-15). */
   standard: { user: user(), profile: profile() },
@@ -122,6 +176,16 @@ export const ACCOUNTS = {
       { id: 'session-old', device: null, createdAt: '2026-08-15T07:10:00.000Z', lastActiveAt: null, current: false },
     ],
   },
+  /** FIT-35: routines with long and short names, one never performed. */
+  routines: {
+    user: user(),
+    profile: profile(),
+    routines: [
+      sampleRoutine('Push Day', 4, { lastPerformedAt: '2026-11-25T18:00:00.000Z' }),
+      sampleRoutine(LONG_NAME, 6),
+      sampleRoutine('Legs', 1),
+    ],
+  },
 } satisfies Record<string, MockAccount>
 
 const newestFirst = (entries: readonly WeightEntry[]) => [...entries].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
@@ -137,6 +201,7 @@ const PROCESSED = {
   avatar: readFileSync(new URL('../fixtures/processed-avatar.webp', import.meta.url)),
   cover: readFileSync(new URL('../fixtures/processed-cover.webp', import.meta.url)),
 }
+
 
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -182,6 +247,53 @@ export async function mockApi(page: Page, initial: MockAccount | null): Promise<
 
     const body: unknown = request.postData() ? request.postDataJSON() : undefined
 
+    // ---- Workout routines (FIT-34) and custom exercises (FIT-33) ----
+    const routines = account?.routines ?? []
+    if (call === 'GET /api/users/me/workout-routines' && account) return json(route, 200, { routines: routines.map(summary) })
+    if (call === 'POST /api/users/me/workout-routines' && account) {
+      api.writes.push({ call, body })
+      const created = storedRoutine(body as RoutineInput, account)
+      account = { ...account, routines: [created, ...routines] }
+      return json(route, 201, created)
+    }
+    const routineCall = /^(GET|PUT|DELETE|POST) \/api\/users\/me\/workout-routines\/([^/]+)(\/duplicate)?$/.exec(call)
+    if (routineCall && account) {
+      const [, method, id, duplicate] = routineCall
+      const found = routines.find((entry) => entry.id === id)
+      if (!found) return json(route, 404, { error: { code: 'ROUTINE_NOT_FOUND', message: 'That routine doesn’t exist.' } })
+      if (method === 'GET' && !duplicate) return json(route, 200, found)
+      api.writes.push({ call, body })
+      if (method === 'DELETE') {
+        account = { ...account, routines: routines.filter((entry) => entry !== found) }
+        return route.fulfill({ status: 204 })
+      }
+      if (method === 'POST' && duplicate) {
+        const copy: WorkoutRoutine = {
+          ...structuredClone(found),
+          id: mockId('67'),
+          name: `${found.name} (copy)`,
+          revision: 0,
+          exercises: found.exercises.map((item) => ({ ...item, itemId: mockId('i'), sets: item.sets.map((set) => ({ ...set, setId: mockId('s') })) })),
+        }
+        delete copy.lastPerformedAt
+        account = { ...account, routines: [copy, ...routines] }
+        return json(route, 201, copy)
+      }
+      if (method === 'PUT') {
+        const input = body as RoutineInput & { revision: number }
+        if (input.revision !== found.revision) return json(route, 409, { error: { code: 'ROUTINE_REVISION_CONFLICT', message: 'x', current: found } })
+        const updated = storedRoutine({ name: input.name, exercises: input.exercises }, account, { id: found.id, createdAt: found.createdAt, revision: found.revision + 1 })
+        account = { ...account, routines: [updated, ...routines.filter((entry) => entry !== found)] }
+        return json(route, 200, updated)
+      }
+    }
+    if (call === 'GET /api/users/me/custom-exercises' && account) return json(route, 200, { exercises: account.customExercises ?? [] })
+    if (call === 'POST /api/users/me/custom-exercises' && account) {
+      api.writes.push({ call, body })
+      const created: CustomExercise = { id: mockId('68'), ...(body as Omit<CustomExercise, 'id' | 'revision' | 'createdAt' | 'updatedAt'>), revision: 0, createdAt: ROUTINE_TIME, updatedAt: ROUTINE_TIME }
+      account = { ...account, customExercises: [...(account.customExercises ?? []), created] }
+      return json(route, 201, created)
+    }
     if (call === 'GET /api/auth/me') {
       return account ? json(route, 200, { user: account.user }) : json(route, 401, { error: { code: 'UNAUTHENTICATED', message: 'Log in to continue.' } })
     }

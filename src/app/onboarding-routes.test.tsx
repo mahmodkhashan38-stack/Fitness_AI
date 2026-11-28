@@ -124,7 +124,9 @@ describe('real routes for an account without a fitness profile', () => {
 
     expect(save).toHaveBeenCalledWith({ sex: 'female', birthYear: 1993, heightCm: 165, weightKg: 58, goal: 'maintenance', trainingDaysPerWeek: 2, weighedOn: localDate() })
     await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/workouts?week=2'))
-    expect(screen.getByRole('heading', { level: 1, name: 'Workouts' })).toBeTruthy()
+    // /workouts is a lazy route (FIT-35): the router commits the location, then React renders the page in a later
+    // task. Wait for the rendered page itself rather than assume it appears in the same tick.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workouts' })).toBeTruthy()
     expect(screen.getAllByRole('navigation', { name: 'Primary' }).length).toBeGreaterThan(0)
   })
 })

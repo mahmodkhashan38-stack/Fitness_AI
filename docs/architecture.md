@@ -691,5 +691,17 @@ accepts bodies up to 10 MB on the upload route only (1 MB elsewhere); raw image 
 
 Revision conflicts (409) may carry the current resource in `error.current` (`HttpError` option `current`).
 
+### Workouts UI: routines milestone (FIT-35–38)
+
+| Path | Responsibility |
+|---|---|
+| `src/pages/WorkoutsPage.tsx`, `src/pages/RoutineEditorPage.tsx` | `/workouts`, `/workouts/new`, `/workouts/:id/edit`; lazy routes (not in the main bundle) |
+| `src/features/workouts/WorkoutsView.tsx`, `useRoutines.ts` | Routines and History tabs (tab in `?tab=`); cards with Start (unavailable until FIT-39–41) and a menu (Edit, Duplicate, Delete with confirmation); loading, empty and error states |
+| `src/features/workouts/editor/RoutineEditor.tsx` | Name, exercises (add, move, remove), sticky Save, leave warning (`useBlocker`, `beforeunload`), 409: load latest or overwrite, the duplicated-routine loading-convention warning |
+| `src/features/workouts/editor/ExerciseEditorCard.tsx` | Planned sets (type, rep range, optional weight with numeric keypads), rest (0–10 min, default 90 s or 60 s when most sets are warm-ups), notes |
+| `src/features/workouts/editor/AddExerciseDialog.tsx`, `exercise-search.ts`, `useCustomExercises.ts` | Add Exercise sheet (full screen on phones): search and filters across catalog and custom exercises, browse by muscle group with diagrams, multi-select, create a custom exercise |
+| `src/features/workouts/routine-draft.ts` | Editor state and validation with the server's rules (`ROUTINE_LIMITS` from `@catalog/vocabulary`) and paths |
+| `src/components/ui/Menu.tsx` | Reusable accessible menu button (WAI-ARIA) |
+
 Future modules read the profile through `getFitnessProfile(userId)` (or the API) with the session's user id;
 fitness endpoints should answer `409 ONBOARDING_REQUIRED` when it is missing.

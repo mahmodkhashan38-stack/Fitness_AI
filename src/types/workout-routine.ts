@@ -1,8 +1,7 @@
-import type { Equipment, Loading, LoadType, MuscleGroup } from '@/constants/exercise-catalog'
+import type { Equipment, ExerciseSource, Loading, LoadType, MuscleGroup, SetType } from '@/constants/exercise-catalog'
 
-/** Where an item's exercise comes from (same values as the API). */
-export type ExerciseSource = 'catalog' | 'custom'
-export type PlannedSetType = 'normal' | 'warmup'
+export type { ExerciseSource }
+export type PlannedSetType = SetType
 
 export interface PlannedSet {
   setId: string

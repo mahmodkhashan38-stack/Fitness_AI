@@ -41,9 +41,10 @@ const APP_ROUTES: [string, string, string | null][] = [
 ]
 
 describe('navigation (real routes)', () => {
-  it.each(APP_ROUTES)('direct navigation to %s: heading, tab title and active link', (path, heading, active) => {
+  it.each(APP_ROUTES)('direct navigation to %s: heading, tab title and active link', async (path, heading, active) => {
     renderAt(path)
-    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+    // Workout screens load on demand (FIT-35), so wait for the page rather than assume it is there.
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy()
     expect(document.title).toBe(`${heading} · Fitness AI`)
     expect(activeIn(bottomBar())).toEqual(active ? [active] : [])
     const sidebarActive = activeIn(sidebar())
@@ -51,8 +52,9 @@ describe('navigation (real routes)', () => {
     expect(sidebarActive).toEqual(expectedSidebar ? [expectedSidebar] : [])
   })
 
-  it('Dashboard is active only on "/" (not on every page)', () => {
+  it('Dashboard is active only on "/" (not on every page)', async () => {
     renderAt('/workouts')
+    await screen.findByRole('heading', { level: 1, name: 'Workouts' })
     expect(activeIn(sidebar())).not.toContain('Dashboard')
   })
 

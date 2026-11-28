@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ACCOUNTS, LONG_EMAIL, mockApi, type MockAccount } from './support/mock-api'
+import { ACCOUNTS, LONG_EMAIL, LONG_NAME, mockApi, type MockAccount } from './support/mock-api'
 
 /**
  * Horizontal-overflow regression tests: no page or state may be wider than the viewport.
@@ -83,6 +83,57 @@ const SCENARIOS: Scenario[] = [
     ready: async (page) => {
       await page.getByRole('button', { name: /Account menu for/ }).click()
       await expect(page.getByText(LONG_EMAIL).first()).toBeVisible()
+    },
+  },
+
+  // Workouts (FIT-35–38)
+  { name: 'workouts: routines with a long name', account: ACCOUNTS.routines, path: '/workouts', ready: (page) => expect(page.getByRole('article', { name: LONG_NAME })).toBeVisible() },
+  {
+    name: 'workouts: card menu open',
+    account: ACCOUNTS.routines,
+    path: '/workouts',
+    ready: async (page) => {
+      await page.getByRole('button', { name: `Actions for ${LONG_NAME}` }).click()
+      await expect(page.getByRole('menu')).toBeVisible()
+    },
+  },
+  {
+    name: 'routine editor: six exercises',
+    account: ACCOUNTS.routines,
+    path: '/workouts',
+    ready: async (page) => {
+      await page.getByRole('button', { name: `Actions for ${LONG_NAME}` }).click()
+      await page.getByRole('menuitem', { name: 'Edit' }).click()
+      await expect(page.getByLabel('Routine name')).toHaveValue(LONG_NAME)
+    },
+  },
+  {
+    name: 'routine editor: errors shown',
+    account: standard,
+    path: '/workouts/new',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Save routine' }).click()
+      await expect(page.getByText('Add at least one exercise.')).toBeVisible()
+    },
+  },
+  {
+    name: 'add exercise sheet: chest group with diagrams',
+    account: standard,
+    path: '/workouts/new',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Add exercises' }).click()
+      await page.getByRole('dialog', { name: 'Add exercises' }).getByRole('button', { name: /^Chest\s*10 exercises/ }).click()
+      await expect(page.getByRole('dialog').getByRole('checkbox').first()).toBeVisible()
+    },
+  },
+  {
+    name: 'add exercise sheet: create custom exercise',
+    account: standard,
+    path: '/workouts/new',
+    ready: async (page) => {
+      await page.getByRole('button', { name: 'Add exercises' }).click()
+      await page.getByRole('tab', { name: 'Create custom exercise' }).click()
+      await expect(page.getByRole('dialog').getByLabel('Name')).toBeVisible()
     },
   },
 
