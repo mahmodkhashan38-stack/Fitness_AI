@@ -7,19 +7,24 @@
 import { EXERCISE_CATALOG_DATA } from '@catalog/exercise-catalog-data'
 import {
   EQUIPMENT,
+  EXERCISE_SOURCES,
   LOAD_TYPES,
   LOADING_MODES,
   MUSCLE_GROUPS,
   MUSCLES,
+  ROUTINE_LIMITS,
+  SET_TYPES,
   type Equipment,
+  type ExerciseSource,
   type Loading,
   type LoadType,
   type Muscle,
   type MuscleGroup,
+  type SetType,
 } from '@catalog/vocabulary'
 
-export { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, MUSCLES }
-export type { Equipment, Loading, LoadType, Muscle, MuscleGroup }
+export { EQUIPMENT, EXERCISE_SOURCES, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, MUSCLES, ROUTINE_LIMITS, SET_TYPES }
+export type { Equipment, ExerciseSource, Loading, LoadType, Muscle, MuscleGroup, SetType }
 
 export interface CatalogExercise {
   readonly id: string

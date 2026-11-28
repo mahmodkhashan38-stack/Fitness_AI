@@ -1,10 +1,8 @@
-import PlaceholderPage from '@/components/ui/PlaceholderPage'
-import { NAV_ITEMS } from '@/constants/navigation'
+import WorkoutsView from '@/features/workouts/WorkoutsView'
 
-const page = NAV_ITEMS.workouts
-
+/** /workouts (FIT-35). Loaded on demand (see app/router.tsx), so it doesn't grow the main bundle. */
 function WorkoutsPage() {
-  return <PlaceholderPage title={page.label} description={page.description} icon={page.icon} />
+  return <WorkoutsView />
 }
 
 export default WorkoutsPage

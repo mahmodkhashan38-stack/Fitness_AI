@@ -101,6 +101,16 @@ describe('isTemporaryAuthFailure', () => {
 })
 
 describe('toAuthFormError', () => {
+  it('a missing API address (no request sent) says so, with the setting to fix in development', () => {
+    const missing = new ApiError({ kind: 'config', message: 'VITE_API_BASE_URL is not set. Copy .env.example to .env.local and set it to use the API.' })
+    expect(toAuthFormError(missing)?.message).toBe(
+      'Fitness AI isn’t connected to its server. VITE_API_BASE_URL is not set. Copy .env.example to .env.local and set it to use the API.',
+    )
+    vi.stubEnv('DEV', false)
+    expect(toAuthFormError(missing)?.message).toBe('Fitness AI isn’t connected to its server. Please try again later.')
+    vi.unstubAllEnvs()
+  })
+
   it('uses server field messages for validation errors', () => {
     expect(toAuthFormError(httpError(400, { error: { code: 'VALIDATION_FAILED', fields: { email: 'Enter a valid email address.', role: 'x' } } }))).toEqual({
       message: null,

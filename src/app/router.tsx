@@ -16,7 +16,6 @@ import ProfilePage from '@/pages/ProfilePage'
 import ProgressPage from '@/pages/ProgressPage'
 import RegisterPage from '@/pages/RegisterPage'
 import SettingsPage from '@/pages/SettingsPage'
-import WorkoutsPage from '@/pages/WorkoutsPage'
 import type { AppRouteHandle } from '@/types/navigation'
 
 const handle = (title: string): AppRouteHandle => ({ title })
@@ -84,7 +83,25 @@ export const routes: RouteObject[] = [
             errorElement: <RouteErrorFallback />,
             children: [
               { index: true, element: <DashboardPage />, handle: handle(NAV_ITEMS.dashboard.label) },
-              { path: ROUTES.workouts, element: <WorkoutsPage />, handle: handle(NAV_ITEMS.workouts.label) },
+              // The workout screens load on demand, so the main bundle doesn't grow (FIT-35).
+              {
+                path: ROUTES.workouts,
+                handle: handle(NAV_ITEMS.workouts.label),
+                HydrateFallback: RouteLoader,
+                lazy: async () => ({ Component: (await import('@/pages/WorkoutsPage')).default }),
+              },
+              {
+                path: ROUTES.workoutNew,
+                handle: handle('New routine'),
+                HydrateFallback: RouteLoader,
+                lazy: async () => ({ Component: (await import('@/pages/RoutineEditorPage')).default }),
+              },
+              {
+                path: ROUTES.workoutEdit,
+                handle: handle('Edit routine'),
+                HydrateFallback: RouteLoader,
+                lazy: async () => ({ Component: (await import('@/pages/RoutineEditorPage')).default }),
+              },
               { path: ROUTES.nutrition, element: <NutritionPage />, handle: handle(NAV_ITEMS.nutrition.label) },
               { path: ROUTES.aiCoach, element: <AiCoachPage />, handle: handle(NAV_ITEMS.aiCoach.label) },
               { path: ROUTES.progress, element: <ProgressPage />, handle: handle(NAV_ITEMS.progress.label) },

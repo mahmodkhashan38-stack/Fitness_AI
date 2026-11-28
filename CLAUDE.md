@@ -16,11 +16,26 @@ These rules are permanent. They apply to every session in this repository.
 - Preserve unrelated user changes. Never overwrite or commit them.
 - Explain important technical decisions and the reasoning behind them.
 
+## Local environment
+
+- Frontend: `.env.local` (copy of `.env.example`, git-ignored) with `VITE_API_BASE_URL=/api`. Without it the app sends no API requests.
+- Backend: `backend/.env` (git-ignored) must use the development database `fitness_ai_dev` with its own restricted Atlas user (readWrite on that database only), set with `scripts/use-dev-database.ps1`. Never use the production database `fitness_ai` or its credentials locally (README, "Development database").
+- Never print, log or paste connection strings, passwords or other secrets; report only non-secret facts (database name, host suffix).
+- Automated tests use throwaway in-memory replica sets, never Atlas.
+
+## Milestone-based workflow (from 27 Nov 2026)
+
+- Related Jira tasks are delivered together as one milestone on one feature branch, with one pull request. Each task keeps its own Jira tracking (status, comments, acceptance criteria).
+- No separate visual previews or intermediate approvals within an approved milestone. Reuse the existing design system.
+- Run targeted tests while developing, and one full regression suite at the end (frontend and backend lint, typecheck, tests and build; Playwright with accessibility checks in both themes).
+- Report only results, blockers and local testing instructions. Never push, merge or deploy without approval.
+
 ## Current status (update when it changes)
 
-- FIT-32 (muscle diagram SVG) and FIT-27 (CI) are Done and on `main`.
+- Done and on `main`: FIT-27 (CI), FIT-32, FIT-33 (custom exercises API), FIT-34 (workout routines API).
 - `main` is PR-only: the "Protect main" ruleset requires the three CI checks (frontend, backend, end-to-end), up-to-date branches and a pull request; force pushes and deletion are blocked.
-- FIT-33 (custom exercises API) is In Progress on branch `fit-33-custom-exercises`.
-- Node.js standardisation and npm install-script approvals are tracked in FIT-47 (due 31 Mar 2027). Until then, don't change `.node-version`, `engines`, Render configuration, script approvals, dependencies or npm security settings.
+- Milestone in progress: FIT-35–38 (Workouts page, routine editor, Add Exercise sheet, planned sets) on branch `fit-35-38-workout-routines-ui`. Starting workouts stays unavailable until FIT-39–41.
+- Follow-ups: FIT-47 (Node.js and npm install-script policy, due 31 Mar 2027), FIT-48 (intermittent Windows Design System tests, Low).
+- Node.js standardisation and npm install-script approvals are tracked in FIT-47. Until then, don't change `.node-version`, `engines`, Render configuration, script approvals, dependencies or npm security settings.
 - Merging into `main` auto-deploys (Render for `backend/**`, Cloudflare Workers Builds for the app). Check `docs/ci.md` before any push or merge.
-- Don't start another task without explicit approval.
+- Don't start another task or milestone without explicit approval.

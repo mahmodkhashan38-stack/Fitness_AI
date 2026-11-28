@@ -5,6 +5,9 @@ export const ROUTES = {
   /** Fitness profile for accounts created before FIT-12 (outside the app shell). */
   onboarding: '/onboarding',
   workouts: '/workouts',
+  /** Routine editor (FIT-36): a new routine, and an existing one by id. */
+  workoutNew: '/workouts/new',
+  workoutEdit: '/workouts/:id/edit',
   nutrition: '/nutrition',
   aiCoach: '/ai-coach',
   progress: '/progress',
@@ -13,6 +16,9 @@ export const ROUTES = {
 } as const
 
 export type RoutePath = (typeof ROUTES)[keyof typeof ROUTES]
+
+/** The editor of one routine (the id is encoded for the path). */
+export const routineEditPath = (id: string) => `/workouts/${encodeURIComponent(id)}/edit`
 
 /** Internal tooling routes. Only registered in development builds. */
 export const DEV_ROUTES = {

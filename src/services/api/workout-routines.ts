@@ -1,4 +1,4 @@
-import { EQUIPMENT, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS } from '@/constants/exercise-catalog'
+import { EQUIPMENT, EXERCISE_SOURCES, LOAD_TYPES, LOADING_MODES, MUSCLE_GROUPS, SET_TYPES } from '@/constants/exercise-catalog'
 import { AUTH_REQUEST_TIMEOUT_MS, apiErrorCode, toAuthFormError } from '@/services/api/auth'
 import { apiClient } from '@/services/api/client'
 import { isApiError } from '@/services/api/errors'
@@ -25,7 +25,7 @@ const invalid = (): never => {
 function parseSet(value: unknown): PlannedSet {
   if (!isRecord(value)) return invalid()
   const { setId, type, minReps, maxReps, weightKg } = value
-  if (typeof setId !== 'string' || !isOneOf(['normal', 'warmup'] as const, type) || !isCount(minReps) || !isCount(maxReps)) return invalid()
+  if (typeof setId !== 'string' || !isOneOf(SET_TYPES, type) || !isCount(minReps) || !isCount(maxReps)) return invalid()
   if (weightKg !== undefined && (typeof weightKg !== 'number' || !Number.isFinite(weightKg))) return invalid()
   return { setId, type, minReps, maxReps, ...(weightKg !== undefined ? { weightKg } : {}) }
 }
@@ -35,7 +35,7 @@ function parseExercise(value: unknown): RoutineExercise {
   const { itemId, source, exerciseId, name, muscleGroup, equipment, loadType, loading, restSeconds, notes, sets } = value
   if (
     typeof itemId !== 'string' ||
-    !isOneOf(['catalog', 'custom'] as const, source) ||
+    !isOneOf(EXERCISE_SOURCES, source) ||
     typeof exerciseId !== 'string' ||
     typeof name !== 'string' ||
     (muscleGroup !== undefined && !isOneOf(MUSCLE_GROUPS, muscleGroup)) ||

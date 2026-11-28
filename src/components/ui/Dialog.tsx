@@ -23,6 +23,8 @@ export interface DialogProps {
   closeOnBackdropClick?: boolean
   /** Use role="alertdialog" for confirmations that need an explicit answer. */
   alert?: boolean
+  /** On small screens, fill the whole screen instead of opening as a bottom sheet (long pickers). */
+  fullScreenOnMobile?: boolean
   className?: string
 }
 
@@ -43,6 +45,7 @@ function Dialog({
   size = 'md',
   closeOnBackdropClick = true,
   alert = false,
+  fullScreenOnMobile = false,
   className,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -106,12 +109,12 @@ function Dialog({
     >
       <div
         className={cn(
-          'flex max-h-[min(90dvh,48rem)] flex-col border border-border bg-surface shadow-dialog',
-          'rounded-t-dialog sm:rounded-dialog',
+          'flex flex-col border border-border bg-surface shadow-dialog sm:max-h-[min(90dvh,48rem)] sm:rounded-dialog',
+          fullScreenOnMobile ? 'h-dvh max-h-dvh sm:h-auto' : 'max-h-[min(90dvh,48rem)] rounded-t-dialog',
           className,
         )}
       >
-        <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-border-strong sm:hidden" aria-hidden="true" />
+        {!fullScreenOnMobile && <span className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-border-strong sm:hidden" aria-hidden="true" />}
         <header className="flex items-start justify-between gap-4 px-5 pt-4 pb-2 sm:px-6 sm:pt-6">
           <div className="flex min-w-0 flex-col gap-1.5">
             <h2 id={titleId} className="text-h3 text-foreground">
