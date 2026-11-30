@@ -1,4 +1,10 @@
-@import 'tailwindcss';
+/*
+ * Tailwind scans only the app's own sources (FIT-26): backend, docs, e2e and worker files must never change
+ * the frontend CSS or bundle hash, so a backend-only release leaves the frontend byte-identical.
+ */
+@import 'tailwindcss' source(none);
+@source '..';
+@source '../../index.html';
 @import './tokens.css';
 @import './theme.css';
 @import './base.css';
