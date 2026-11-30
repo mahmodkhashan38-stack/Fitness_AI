@@ -2,7 +2,7 @@ import { Schema, model, type Types } from 'mongoose'
 import { normaliseWorkoutName, WORKOUT_LIMITS, type SetType } from '../workouts/rules.js'
 import {
   arrayLength,
-  checkRepRange,
+  plannedTargetProblem,
   exerciseListProblems,
   exerciseMetadataProblems,
   exerciseSnapshotFields,
@@ -14,6 +14,7 @@ import {
   setTypeField,
   storedIdentities,
   type ExerciseSnapshot,
+  type PlannedTarget,
 } from './workout-parts.js'
 import { guardWrites } from './workout-write-guard.js'
 
@@ -23,13 +24,10 @@ import { guardWrites } from './workout-write-guard.js'
  * Exercises and planned sets are embedded: they are always read and written together, and their
  * number is bounded (WORKOUT_LIMITS).
  */
-export interface PlannedSet {
+/** A planned set: exact `reps` (FIT-49, mirrored into the range) or a pre-FIT-49 range. See PlannedTarget. */
+export interface PlannedSet extends PlannedTarget {
   setId: string
   type: SetType
-  minReps: number
-  maxReps: number
-  /** Target weight; absent or null = no target (e.g. bodyweight). */
-  weightKg?: number | null
 }
 
 export interface RoutineExercise extends ExerciseSnapshot {
@@ -83,7 +81,8 @@ workoutRoutineSchema.pre('validate', function () {
   }
   this.exercises.forEach((exercise, e) =>
     exercise.sets.forEach((set, s) => {
-      if (!checkRepRange(set)) this.invalidate(`exercises.${e}.sets.${s}.maxReps`, 'maxReps must not be below minReps')
+      const problem = plannedTargetProblem(set)
+      if (problem) this.invalidate(`exercises.${e}.sets.${s}.${problem.path}`, problem.message)
     }),
   )
 })

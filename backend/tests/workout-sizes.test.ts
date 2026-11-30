@@ -85,7 +85,7 @@ function worstRoutine(userId: Types.ObjectId) {
       loading: longest.loading,
       restSeconds: 600,
       notes: wide(WORKOUT_LIMITS.notesMaxLength),
-      sets: Array.from({ length: SETS_EACH }, (_, s) => ({ setId: id(1000 + e * 100 + s), type: 'warmup' as const, minReps: 100, maxReps: 100, weightKg: 999.75 })),
+      sets: Array.from({ length: SETS_EACH }, (_, s) => ({ setId: id(1000 + e * 100 + s), type: 'warmup' as const, reps: 100, minReps: 100, maxReps: 100, weightKg: 999.75 })),
     })),
   }
 }
@@ -109,7 +109,7 @@ function worstSession(userId: Types.ObjectId, status: 'active' | 'completed') {
     sets: Array.from({ length: SETS_EACH }, (_, s) => ({
       setId: id(1000 + e * 100 + s),
       type: 'normal' as const,
-      planned: { minReps: 100, maxReps: 100, weightKg: 999.75 },
+      planned: { reps: 100, minReps: 100, maxReps: 100, weightKg: 999.75 },
       weightKg: 999.75,
       reps: s === SETS_EACH - 1 ? 12 : 100,
       startedAt: next(),

@@ -40,8 +40,9 @@ afterEach(async () => {
 interface PlannedSet {
   setId: string
   type: string
-  minReps: number
-  maxReps: number
+  reps?: number
+  minReps?: number
+  maxReps?: number
   weightKg?: number
 }
 interface Item {
@@ -81,12 +82,15 @@ const DUMBBELL_PRESS = 'chest.flat-dumbbell-press'
 
 let ids = 0
 const id = (prefix: string) => `${prefix}-${(ids += 1)}`
-const set = (overrides: Partial<PlannedSet> = {}) => ({ setId: id('s'), type: 'normal', minReps: 8, maxReps: 12, weightKg: 60, ...overrides })
+const set = (overrides: Partial<PlannedSet> = {}) => ({ setId: id('s'), type: 'normal', reps: 10, weightKg: 60, ...overrides })
+/** A pre-FIT-49 rep-range set, as an older client sends it. */
+const rangeSet = (overrides: Partial<PlannedSet> = {}) => ({ setId: id('s'), type: 'normal', minReps: 8, maxReps: 12, weightKg: 60, ...overrides })
 const item = (overrides: Record<string, unknown> = {}) => ({ itemId: id('i'), source: 'catalog', exerciseId: BENCH, restSeconds: 90, sets: [set()], ...overrides })
 const routineBody = (overrides: Record<string, unknown> = {}) => ({ name: 'Push Day', exercises: [item()], ...overrides })
 /** Request items from a response (what a client sends back: no server-built metadata). */
+const requestSet = ({ reps, minReps, maxReps, ...rest }: PlannedSet) => (reps !== undefined ? { ...rest, reps } : { ...rest, minReps, maxReps })
 const asRequest = (routine: Routine) =>
-  routine.exercises.map(({ itemId, source, exerciseId, restSeconds, notes, sets }) => ({ itemId, source, exerciseId, restSeconds, ...(notes ? { notes } : {}), sets }))
+  routine.exercises.map(({ itemId, source, exerciseId, restSeconds, notes, sets }) => ({ itemId, source, exerciseId, restSeconds, ...(notes ? { notes } : {}), sets: sets.map(requestSet) }))
 
 async function registered(email = 'alex@example.com'): Promise<TestClient> {
   const client = createClient(running.url)
@@ -150,7 +154,7 @@ describe('request validation (units)', () => {
     const parsed = parseRoutine({ name: '  Push   Day ', exercises: [item({ itemId: 'a', notes: '', sets: [set({ setId: 'b', weightKg: undefined })] })] })
     expect(parsed).toEqual({
       name: 'Push Day',
-      exercises: [{ itemId: 'a', source: 'catalog', exerciseId: BENCH, restSeconds: 90, sets: [{ setId: 'b', type: 'normal', minReps: 8, maxReps: 12 }] }],
+      exercises: [{ itemId: 'a', source: 'catalog', exerciseId: BENCH, restSeconds: 90, sets: [{ setId: 'b', type: 'normal', reps: 10 }] }],
     })
     expect(parseRoutine(routineBody({ exercises: [item({ notes: null, sets: [set({ weightKg: null as unknown as number })] })] })).exercises[0]!.sets[0]).not.toHaveProperty('weightKg')
   })
@@ -182,8 +186,13 @@ describe('request validation (units)', () => {
     [{ exercises: [item({ sets: Array.from({ length: 21 }, () => set()) })] }, 'exercises.0.sets'],
     [{ exercises: [item({ sets: [set({ setId: 'x' }), set({ setId: 'x' })] })] }, 'exercises.0.sets.1.setId'],
     [{ exercises: [item({ sets: [set({ type: 'drop' })] })] }, 'exercises.0.sets.0.type'],
-    [{ exercises: [item({ sets: [set({ minReps: 0 })] })] }, 'exercises.0.sets.0.minReps'],
-    [{ exercises: [item({ sets: [set({ minReps: 10, maxReps: 8 })] })] }, 'exercises.0.sets.0.maxReps'],
+    [{ exercises: [item({ sets: [set({ reps: 0 })] })] }, 'exercises.0.sets.0.reps'],
+    [{ exercises: [item({ sets: [set({ reps: 10.5 })] })] }, 'exercises.0.sets.0.reps'],
+    [{ exercises: [item({ sets: [set({ reps: undefined })] })] }, 'exercises.0.sets.0.reps'],
+    [{ exercises: [item({ sets: [set({ minReps: 8, maxReps: 12 })] })] }, 'exercises.0.sets.0.reps'],
+    [{ exercises: [item({ sets: [rangeSet({ minReps: 0 })] })] }, 'exercises.0.sets.0.minReps'],
+    [{ exercises: [item({ sets: [rangeSet({ minReps: 10, maxReps: 8 })] })] }, 'exercises.0.sets.0.maxReps'],
+    [{ exercises: [item({ sets: [rangeSet({ maxReps: undefined })] })] }, 'exercises.0.sets.0.maxReps'],
     [{ exercises: [item({ sets: [set({ weightKg: 60.1 })] })] }, 'exercises.0.sets.0.weightKg'],
   ])('rejects %j (%s)', (overrides, field) => {
     expect(() => parseRoutine(routineBody(overrides))).toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED', fields: expect.objectContaining({ [field]: expect.any(String) }) }))
@@ -395,7 +404,7 @@ describe('duplicating', () => {
       value.exercises.map((entry) => {
         const { itemId, sets, ...rest } = entry
         expect(itemId).toEqual(expect.any(String))
-        return { ...rest, sets: sets.map((planned) => ({ type: planned.type, minReps: planned.minReps, maxReps: planned.maxReps, weightKg: planned.weightKg })) }
+        return { ...rest, sets: sets.map((planned) => ({ type: planned.type, reps: planned.reps, minReps: planned.minReps, maxReps: planned.maxReps, weightKg: planned.weightKg })) }
       })
     expect(strip(copy)).toEqual(strip(routine))
 
@@ -446,6 +455,153 @@ describe('duplicating', () => {
     expect(response.status).toBe(409)
     expect(response.body.error).toMatchObject({ code: 'ROUTINE_EXERCISE_UNAVAILABLE', fields: { 'exercises.1.exerciseId': expect.any(String) } })
     expect(await WorkoutRoutineModel.countDocuments()).toBe(1)
+  })
+})
+
+describe('exact reps and pre-FIT-49 rep ranges (FIT-49, expand phase)', () => {
+  /**
+   * The previous release's planned-set rules (pre-FIT-49): what a rolled-back backend requires of
+   * every stored set, and what a cached previous app requires of every set in a response.
+   */
+  const previousReleaseSet = (value: Record<string, unknown>) =>
+    Number.isInteger(value.minReps) && Number.isInteger(value.maxReps) && (value.minReps as number) >= 1 && (value.maxReps as number) <= 100 && (value.maxReps as number) >= (value.minReps as number)
+  const PreviousRelease = mongoose.model(
+    'PreviousReleaseRoutineCheck',
+    new mongoose.Schema(
+      {
+        exercises: [
+          new mongoose.Schema(
+            {
+              sets: [
+                new mongoose.Schema(
+                  {
+                    setId: { type: String, required: true },
+                    type: { type: String, enum: ['normal', 'warmup'], required: true },
+                    minReps: { type: Number, required: true, min: 1, max: 100, validate: Number.isInteger },
+                    maxReps: { type: Number, required: true, min: 1, max: 100, validate: Number.isInteger },
+                    weightKg: { type: Number },
+                  },
+                  { _id: false, strict: false },
+                ),
+              ],
+            },
+            { _id: false, strict: false },
+          ),
+        ],
+      },
+      { strict: false },
+    ),
+    'workoutroutines',
+  )
+  const storedSets = async (routineId: string) => {
+    const raw = await WorkoutRoutineModel.collection.findOne({ _id: new Types.ObjectId(routineId) })
+    return (raw!.exercises as { sets: Record<string, unknown>[] }[]).flatMap((entry) => entry.sets)
+  }
+  const stripKey = (value: object) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'setId'))
+
+  it('stores exact reps with the mirrored range, and returns both (readable by the previous release)', async () => {
+    const alex = await registered()
+    const routine = await create(alex, routineBody({ exercises: [item({ sets: [set({ reps: 10, weightKg: 60 }), set({ type: 'warmup', reps: 12, weightKg: undefined })] })] }))
+    expect(routine.exercises[0]!.sets.map(stripKey)).toEqual([
+      { type: 'normal', reps: 10, minReps: 10, maxReps: 10, weightKg: 60 },
+      { type: 'warmup', reps: 12, minReps: 12, maxReps: 12 },
+    ])
+    const sets = await storedSets(routine.id)
+    expect(sets.map((entry) => [entry.reps, entry.minReps, entry.maxReps])).toEqual([
+      [10, 10, 10],
+      [12, 12, 12],
+    ])
+    // Rollback: the previous backend validates and serves these documents; a cached previous app reads every set.
+    const hydrated = PreviousRelease.hydrate(await WorkoutRoutineModel.collection.findOne({ _id: new Types.ObjectId(routine.id) }))
+    expect(hydrated.validateSync()).toBeUndefined()
+    expect(routine.exercises.flatMap((entry) => entry.sets).every((entry) => previousReleaseSet(entry as unknown as Record<string, unknown>))).toBe(true)
+  })
+
+  it('keeps a stored rep range exactly as it is: read, saved back unchanged, duplicated; never converted', async () => {
+    const alex = await registered()
+    const rangeRaw = { setId: id('raw-s'), type: 'normal', minReps: 8, maxReps: 12, weightKg: 50 }
+    const equalRaw = { setId: id('raw-s'), type: 'normal', minReps: 10, maxReps: 10 }
+    const routineId = await insertRaw(await userIdOf(), [rawItem({ sets: [rangeRaw, equalRaw] })])
+
+    const stored = (await alex.get<Routine>(`${PATH}/${routineId}`)).body
+    expect(stored.exercises[0]!.sets).toEqual([
+      { setId: rangeRaw.setId, type: 'normal', minReps: 8, maxReps: 12, weightKg: 50 },
+      { setId: equalRaw.setId, type: 'normal', minReps: 10, maxReps: 10 },
+    ])
+    // Saved back unchanged (a range is sent as a range): still ranges, even 10–10.
+    const saved = await alex.put<Routine>(`${PATH}/${routineId}`, { revision: 0, name: 'Renamed', exercises: asRequest(stored) })
+    expect(saved.status).toBe(200)
+    expect((await storedSets(routineId)).map((entry) => entry.reps)).toEqual([undefined, undefined])
+    expect((await storedSets(routineId)).map((entry) => [entry.minReps, entry.maxReps])).toEqual([
+      [8, 12],
+      [10, 10],
+    ])
+    const copy = (await alex.post<Routine>(`${PATH}/${routineId}/duplicate`)).body
+    expect(copy.exercises[0]!.sets.map(stripKey)).toEqual(stored.exercises[0]!.sets.map(stripKey))
+  })
+
+  it('converts a range only when the client sends exact reps for that set', async () => {
+    const alex = await registered()
+    const routineId = await insertRaw(await userIdOf(), [rawItem({ sets: [{ setId: 'range-a', type: 'normal', minReps: 8, maxReps: 12 }, { setId: 'range-b', type: 'normal', minReps: 6, maxReps: 8 }] })])
+    const stored = (await alex.get<Routine>(`${PATH}/${routineId}`)).body
+    const [a, b] = stored.exercises[0]!.sets
+    const exercises = asRequest(stored)
+    exercises[0]!.sets = [{ setId: a!.setId, type: a!.type, reps: 9 }, requestSet(b!)]
+    const saved = await alex.put<Routine>(`${PATH}/${routineId}`, { revision: 0, name: 'Old Routine', exercises })
+    expect(saved.body.exercises[0]!.sets.map(stripKey)).toEqual([
+      { type: 'normal', reps: 9, minReps: 9, maxReps: 9 },
+      { type: 'normal', minReps: 6, maxReps: 8 },
+    ])
+  })
+
+  it('a cached previous app (ranges only) can still create and save without losing exact reps', async () => {
+    const alex = await registered()
+    // Created by the previous app: stored as ranges, even an equal one.
+    const old = await create(alex, routineBody({ exercises: [item({ sets: [rangeSet({ minReps: 8, maxReps: 12 }), rangeSet({ minReps: 5, maxReps: 5 })] })] }))
+    expect(old.exercises[0]!.sets.map((entry) => entry.reps)).toEqual([undefined, undefined])
+
+    // Created by this app with exact reps; the previous app sends them back as their N–N mirror.
+    const exact = await create(alex, routineBody({ exercises: [item({ sets: [set({ reps: 10 }), set({ reps: 6 })] })] }))
+    const mirrored = asRequest(exact).map((entry) => ({ ...entry, sets: exact.exercises[0]!.sets.map((entry) => ({ setId: entry.setId, type: entry.type, minReps: entry.minReps, maxReps: entry.maxReps, weightKg: entry.weightKg })) }))
+    mirrored[0]!.sets[1] = { ...mirrored[0]!.sets[1]!, minReps: 6, maxReps: 8 }
+    const saved = await alex.put<Routine>(`${PATH}/${exact.id}`, { revision: 0, name: 'Push Day', exercises: mirrored })
+    expect(saved.status).toBe(200)
+    expect(saved.body.exercises[0]!.sets.map(stripKey)).toEqual([
+      { type: 'normal', reps: 10, minReps: 10, maxReps: 10, weightKg: 60 },
+      // Changed in the previous app to a real range: stored as that range (the user's own edit).
+      { type: 'normal', minReps: 6, maxReps: 8, weightKg: 60 },
+    ])
+  })
+
+  it('exact sets are compared like any other content: an unchanged replacement keeps the revision', async () => {
+    const alex = await registered()
+    const routine = await create(alex)
+    const same = await alex.put<Routine>(`${PATH}/${routine.id}`, { revision: 0, name: routine.name, exercises: asRequest(routine) })
+    expect(same.body).toEqual(routine)
+  })
+
+  it('the model refuses an exact set whose mirrored range disagrees, in routines and in session plans (FIT-39)', async () => {
+    const alexId = new Types.ObjectId()
+    const routine = new WorkoutRoutineModel({
+      userId: alexId,
+      name: 'Check',
+      exercises: [rawItem({ sets: [{ setId: 'x', type: 'normal', reps: 10, minReps: 8, maxReps: 12 }] })],
+    })
+    await expect(routine.validate()).rejects.toMatchObject({ errors: { 'exercises.0.sets.0.reps': expect.anything() } })
+    const outOfRange = new WorkoutRoutineModel({ userId: alexId, name: 'Check', exercises: [rawItem({ sets: [{ setId: 'y', type: 'normal', reps: 101, minReps: 100, maxReps: 100 }] })] })
+    expect(Object.keys(outOfRange.validateSync()?.errors ?? {})).toContain('exercises.0.sets.0.reps')
+
+    const plan = async (planned: { reps?: number; minReps: number; maxReps: number; weightKg?: number }) => {
+      try {
+        await new WorkoutSessionModel(sessionData(alexId, { exercises: [sessionExercise([doneSet(0, 2, { planned })])] })).validate()
+        return []
+      } catch (error) {
+        return Object.keys((error as mongoose.Error.ValidationError).errors)
+      }
+    }
+    expect(await plan({ reps: 10, minReps: 10, maxReps: 10, weightKg: 60 })).toEqual([])
+    expect(await plan({ minReps: 8, maxReps: 12 })).toEqual([])
+    expect(await plan({ reps: 10, minReps: 8, maxReps: 12 })).toContain('exercises.0.sets.0.planned.reps')
   })
 })
 
@@ -530,7 +686,7 @@ describe('payload size', () => {
           exerciseId: customIds[e % customIds.length]!,
           restSeconds: 600,
           notes: note,
-          sets: Array.from({ length: sets }, (_, s) => ({ setId: `${'s'.repeat(30)}${String(e).padStart(3, '0')}${String(s).padStart(3, '0')}`, type: 'warmup', minReps: 100, maxReps: 100, weightKg: 999.75 })),
+          sets: Array.from({ length: sets }, (_, s) => ({ setId: `${'s'.repeat(30)}${String(e).padStart(3, '0')}${String(s).padStart(3, '0')}`, type: 'warmup', reps: 100, weightKg: 999.75 })),
         }
       }),
     }

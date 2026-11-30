@@ -24,8 +24,8 @@ export function routineExercise(overrides: Partial<RoutineExercise> = {}): Routi
     loading: 'bilateral',
     restSeconds: 90,
     sets: [
-      { setId: nextId('set'), type: 'warmup', minReps: 10, maxReps: 12, weightKg: 40 },
-      { setId: nextId('set'), type: 'normal', minReps: 8, maxReps: 10, weightKg: 60 },
+      { setId: nextId('set'), type: 'warmup', reps: 12, minReps: 12, maxReps: 12, weightKg: 40 },
+      { setId: nextId('set'), type: 'normal', reps: 10, minReps: 10, maxReps: 10, weightKg: 60 },
     ],
     ...overrides,
   }

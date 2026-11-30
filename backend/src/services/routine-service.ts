@@ -6,7 +6,7 @@ import { WorkoutRoutineModel, type PlannedSet, type RoutineExercise, type Workou
 import { HttpError } from '../utils/http-error.js'
 import { validationError } from '../utils/validation.js'
 import { catalogExerciseIdentity, customExerciseIdentity, type ExerciseIdentity } from '../workouts/exercise-snapshot.js'
-import { routineNotFound, type RoutineInput, type RoutineItemInput, type RoutineReplacement } from '../workouts/routine-validation.js'
+import { routineNotFound, type PlannedSetInput, type RoutineInput, type RoutineItemInput, type RoutineReplacement } from '../workouts/routine-validation.js'
 import { normaliseWorkoutName, WORKOUT_LIMITS, type Equipment, type ExerciseSource, type Loading, type LoadType, type MuscleGroup, type SetType } from '../workouts/rules.js'
 import { lockAccountForWrite } from './account-write-guard.js'
 
@@ -24,9 +24,15 @@ import { lockAccountForWrite } from './account-write-guard.js'
  * - Deleting a routine never changes a workout session (sessions keep their own copies).
  */
 
+/**
+ * A planned set in a response (FIT-49). Exact sets carry `reps`; during the expand phase they also
+ * carry `minReps = maxReps = reps`, so a cached previous app (which requires the range) still reads
+ * them as an "N–N" range. Sets stored before FIT-49 carry only their range.
+ */
 export interface PublicPlannedSet {
   setId: string
   type: SetType
+  reps?: number
   minReps: number
   maxReps: number
   weightKg?: number
@@ -72,10 +78,27 @@ function toPublicSet(set: PlannedSet): PublicPlannedSet {
   return {
     setId: set.setId,
     type: set.type,
+    ...(typeof set.reps === 'number' ? { reps: set.reps } : {}),
     minReps: set.minReps,
     maxReps: set.maxReps,
     ...(typeof set.weightKg === 'number' ? { weightKg: set.weightKg } : {}),
   }
+}
+
+/**
+ * The stored form of a requested set (FIT-49, expand phase). Exact reps are stored as `reps` plus
+ * the mirrored range the previous release requires. A range is stored as a range and never
+ * converted, with one exception that keeps data, not changes it: a cached previous app sends an
+ * exact set back as its "N–N" mirror, so a range whose set is stored as exactly N stays exact.
+ */
+function toStoredSet(set: PlannedSetInput, stored: ReadonlyMap<string, PlannedSet>): PlannedSet {
+  const base = { setId: set.setId, type: set.type, ...(set.weightKg !== undefined ? { weightKg: set.weightKg } : {}) }
+  if (typeof set.reps === 'number') return { ...base, reps: set.reps, minReps: set.reps, maxReps: set.reps }
+  const before = stored.get(set.setId)
+  if (typeof before?.reps === 'number' && set.minReps === before.reps && set.maxReps === before.reps) {
+    return { ...base, reps: before.reps, minReps: before.reps, maxReps: before.reps }
+  }
+  return { ...base, minReps: set.minReps!, maxReps: set.maxReps! }
 }
 
 function toPublicExercise(exercise: RoutineExercise): PublicRoutineExercise {
@@ -157,6 +180,7 @@ async function buildItems(
   userId: Types.ObjectId,
   items: RoutineItemInput[],
   stored: ReadonlyMap<string, ExerciseSnapshot>,
+  storedSets: ReadonlyMap<string, PlannedSet>,
   session: ClientSession,
 ): Promise<RoutineExercise[]> {
   const custom = await ownCustomExercises(
@@ -181,7 +205,13 @@ async function buildItems(
         return undefined
       }
     }
-    return { itemId: item.itemId, ...identity, restSeconds: item.restSeconds, ...(item.notes ? { notes: item.notes } : {}), sets: item.sets }
+    return {
+      itemId: item.itemId,
+      ...identity,
+      restSeconds: item.restSeconds,
+      ...(item.notes ? { notes: item.notes } : {}),
+      sets: item.sets.map((set) => toStoredSet(set, storedSets)),
+    }
   })
   if (Object.keys(fields).length > 0) throw validationError(fields)
   return built as RoutineExercise[]
@@ -233,7 +263,7 @@ export async function createRoutine(userId: Types.ObjectId, input: RoutineInput)
   return mapWriteErrors(() =>
     mongoose.connection.transaction(async (session) => {
       await lockAccountForWrite(userId, session)
-      const exercises = await buildItems(userId, input.exercises, new Map(), session)
+      const exercises = await buildItems(userId, input.exercises, new Map(), new Map(), session)
       return createInTransaction(userId, session, { name: input.name, exercises })
     }),
   )
@@ -251,7 +281,8 @@ export async function replaceRoutine(userId: Types.ObjectId, id: string, input: 
       }
 
       const stored = new Map(routine.exercises.map((exercise) => [exercise.itemId, exercise as ExerciseSnapshot]))
-      const exercises = await buildItems(userId, input.exercises, stored, session)
+      const storedSets = new Map(routine.exercises.flatMap((exercise) => exercise.sets.map((set) => [set.setId, set] as const)))
+      const exercises = await buildItems(userId, input.exercises, stored, storedSets, session)
       // Nothing changed: no write, the revision stays the same.
       if (contentKey(input.name, exercises) === contentKey(routine.name, routine.exercises)) return current
 
