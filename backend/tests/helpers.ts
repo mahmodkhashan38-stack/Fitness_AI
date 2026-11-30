@@ -40,6 +40,7 @@ export function startTestApp(
     trustProxyHops?: number
     rateLimit?: RateLimitOptions
     authRateLimits?: AuthRateLimits
+    sessionWriteLimit?: RateLimitOptions
     proxySecret?: string
     secureCookies?: boolean
     getDatabaseStatus?: () => DatabaseStatus
@@ -58,6 +59,7 @@ export function startTestApp(
     logger: options.logger ?? silentLogger,
     rateLimit: options.rateLimit,
     authRateLimits: options.authRateLimits,
+    sessionWriteLimit: options.sessionWriteLimit,
     imageStore: options.imageStore,
     uploadGate: options.uploadGate,
   })

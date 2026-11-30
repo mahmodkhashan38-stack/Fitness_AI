@@ -96,6 +96,14 @@ export function createRateLimiter(
   })
 }
 
+/** Workout session writes per signed-in user (FIT-39): autosave every few seconds fits well within it. */
+export const DEFAULT_SESSION_WRITE_LIMIT: RateLimitOptions = { windowMs: 60_000, limit: 60 }
+
+/** A limit per signed-in user (requireAuth must run first), for routes that write often. */
+export function createUserRateLimiter(options: RateLimitOptions): RequestHandler {
+  return createRateLimiter(options, { keyGenerator: userKey })
+}
+
 export function createAuthRateLimiters(limits: AuthRateLimits) {
   return {
     register: createRateLimiter(limits.register),
