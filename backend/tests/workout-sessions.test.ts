@@ -627,7 +627,7 @@ describe('previous performance and records', () => {
     const [bench, curl] = response.body.context
     expect(bench!.previous).toMatchObject({ sessionId: latest, sets: [{ type: 'normal', weightKg: 80, reps: 8 }, { type: 'normal', weightKg: 80, reps: 7 }] })
     expect(bench!.records).toEqual([
-      { recordKey: `catalog:${BENCH}#external/bilateral`, exerciseKey: `catalog:${BENCH}`, loadType: 'external', loading: 'bilateral', maxWeightKg: 100, bestE1rmKg: 110, maxReps: 8 },
+      { recordKey: `catalog:${BENCH}#external/bilateral`, exerciseKey: `catalog:${BENCH}`, loadType: 'external', loading: 'bilateral', maxWeightKg: 100, bestE1rmKg: 110, maxReps: 8, maxVolumeKg: 1200, maxTotalReps: 15 },
     ])
     expect(curl).toEqual({ exerciseKey: `catalog:${CURL}`, previous: null, records: [] })
     expect((await alex.get(`${PATH}/exercise-context?keys=nope`)).status).toBe(400)
