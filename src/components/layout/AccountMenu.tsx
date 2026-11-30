@@ -6,6 +6,7 @@ import { NAV_ITEMS, SIDEBAR_SECONDARY_NAV } from '@/constants/navigation'
 import { ROUTES } from '@/constants/routes'
 import { useAuth } from '@/hooks/useAuth'
 import { cn } from '@/utils/cn'
+import { isSignOutCancelled } from '@/utils/sign-out-guard'
 
 /** Popover API: Chrome 114, Firefox 125, Safari 17. The default Vite build also targets older browsers. */
 function supportsPopover(): boolean {
@@ -44,10 +45,12 @@ function AccountMenu() {
       await logout()
       close()
       navigate(ROUTES.login, { replace: true })
-    } catch {
+    } catch (error) {
+      setLoggingOut(false)
+      // Chose to stay signed in (an unsaved workout): nothing went wrong.
+      if (isSignOutCancelled(error)) return
       // The session is still valid on the server; don't pretend the user is logged out.
       setLogoutError('Couldn’t log out. Check your connection and try again.')
-      setLoggingOut(false)
     }
   }
 

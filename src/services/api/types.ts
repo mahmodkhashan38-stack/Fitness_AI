@@ -24,6 +24,12 @@ export interface ApiRequestOptions<T = unknown> {
   signal?: AbortSignal
   /** Per-request timeout in ms; overrides the client default. `0` disables the timeout. */
   timeoutMs?: number
+  /**
+   * Lets the request outlive the page (`fetch` keepalive), e.g. a save when the app goes to the
+   * background. Browsers refuse it when the body, with other in-flight keepalive requests, exceeds
+   * 64 KiB, so callers check the size first.
+   */
+  keepalive?: boolean
   /** Validates the parsed response; failures are reported as `kind: 'parse'`. */
   parse?: ResponseParser<T>
 }

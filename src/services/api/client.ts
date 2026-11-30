@@ -132,7 +132,7 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
     try {
       let response: Response
       try {
-        response = await fetchFn(url, { method, headers, body, signal: controller.signal })
+        response = await fetchFn(url, { method, headers, body, signal: controller.signal, ...(options.keepalive ? { keepalive: true } : {}) })
       } catch (error) {
         if (controller.signal.aborted) throw abortError(error)
         throw new ApiError({

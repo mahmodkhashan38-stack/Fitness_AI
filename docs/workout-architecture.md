@@ -303,6 +303,88 @@ autosave that runs when the app goes to the background must therefore not depend
 session: send keepalive only when the body is under the limit, and always keep the unsent state on the device
 until the server confirms it. A keepalive request can also simply be dropped by the browser.
 
+## 7a. Workout sessions API and the active workout (FIT-39–41)
+
+### API (`/api/users/me/workout-sessions`, FIT-39)
+
+| Endpoint | Behaviour |
+|---|---|
+| `POST` | Body `{ routineId \| null, startKey, clientStartedAt, timeZone }`. `201` with `{ session, context, serverNow }`; the same `startKey` returns the same workout (`200`). Another active workout: `409 ACTIVE_SESSION_EXISTS` with it in `error.current`. A routine exercise the catalog no longer has: `409 ROUTINE_EXERCISE_UNAVAILABLE`. |
+| `GET /active` | `{ session, context, serverNow }`, or `204`. |
+| `GET /exercise-context?keys=` | Previous performance and records for up to 30 exercise keys (exercises added during a workout). |
+| `GET /:id` | Any of the user's workouts. |
+| `PUT /:id` | Autosave `{ revision, exercises, restTimer }` → `{ revision, updatedAt, serverNow }`. Stale revision: `409 SESSION_REVISION_CONFLICT` with the server copy; finished: `409 SESSION_COMPLETED`. A save without changes keeps the revision. |
+| `POST /:id/complete` | `{ revision, finishedAt }` → `{ session, context, serverNow }` with the server-calculated summaries. Completing again returns the completed workout. |
+| `DELETE /:id` | Discards the active workout (`204`); again `404`; a finished workout `409 SESSION_COMPLETED`. |
+
+- **Ownership:** every query includes `userId`; another user's workout is `404`, never changed.
+- **Writes** run in a `lockAccountForWrite` transaction, load by `_id` and `userId`, check the revision and `save()`.
+  Concurrent writers conflict and retry, so a stale revision is always detected. One active workout per user and
+  start idempotency rest on the unique indexes (20 simultaneous starts → 1 workout; repeated keys → the same one).
+- **Start** copies the routine into a new document with fresh item and set ids: catalog metadata from the current
+  catalog, custom metadata from the current custom exercise (or the routine's copy once deleted), and each set's
+  target as `planned` (exact `reps` with its FIT-49 mirror, or the pre-FIT-49 range unchanged). The routine is never
+  changed; completing records only its `lastPerformedAt` (query update of that field alone, `timestamps: false`, no
+  revision change).
+- **Start time:** the client's `clientStartedAt` when within 2 minutes of the server's clock, else the server's time.
+- **Autosave rules:** metadata, `planned`, `corrected` and summaries are never accepted from the client (`400`
+  unknown field). Items keep their stored exercise by `itemId` (another exercise under a stored `itemId` is `400`);
+  new items get server-built metadata. `planned` follows its `setId`. A recorded set's times can't be rewritten, a
+  running set's start can only be cleared (cancel). Changing a recorded set's weight or reps sets `corrected`. The
+  timeline rules (section 3) are checked before saving and reported per field as `400`.
+- **Limits:** 60 writes a minute per user (`DEFAULT_SESSION_WRITE_LIMIT`); reads are not limited by it.
+- **Context:** for each exercise, the latest completed workout's done sets and the records over the whole history
+  (`personalRecords`, by load type and loading).
+
+### Active workout (FIT-40)
+
+- **Device copy first:** the working copy is the API's own session shape, stored in `localStorage` under
+  `fitness-ai:workout:v1:<userId>` (`session-store.ts`) with `dirty`, `changeId`, a queued `finishing` or
+  `discarding`, the context and the clock offset. It is the one deliberate exception to "preferences only" in
+  `utils/storage.ts`: it exists only while a workout is in progress or unsent, and is removed on finish, discard and
+  sign-out (`clearStoredWorkouts`, also on "sign out everywhere" and account deletion).
+- **Sync (`workout-sync.ts`):** about 2 s after the last change, at once after a finished set, and when the app goes
+  to the background; one request at a time and at most one a second. Nothing is dropped until the server confirms
+  it: network errors, timeouts, 5xx, 429 (Retry-After) and 401 keep the data and retry with backoff (2–30 s, at once
+  when back online or visible). A refused save (`400`) keeps the data and shows the reason. A revision conflict asks
+  which version to keep, unless both copies have the same content (another tab saved it). Finishing and discarding
+  are queued, so both work offline; a lost answer is repeated safely.
+- **Keepalive:** the background save uses `fetch` keepalive only when the body is at most 60 000 bytes (browsers
+  refuse more than 64 KiB in flight). The largest autosave the app can send measures **60 308 B** (no metadata,
+  150 done sets, longest notes and values; `tests/workout-sessions.test.ts`): under the 64 KiB browser limit but
+  just over the app's 60 000-byte margin. Typical workouts are a few KB, so the background save is almost always
+  keepalive; a body over the margin is sent as a normal request and stays on the device until confirmed.
+- **Reconcile:** on start-up the stored copy is compared with `GET /active`: unsent local changes win until the
+  server refuses them; a workout finished or discarded elsewhere ends here too.
+- **Offline reopen:** when the session can't be verified (app reopened offline), the app's pages stay hidden, but the
+  "can't reach" screen offers to continue the workout stored on this device; it syncs once the server answers.
+- **Two tabs** share the stored copy (`storage` events); both may save, and equal content never asks the user.
+- **Screens:** Start Workout on routine cards; the "Workout in progress · Resume" banner on every other screen; the
+  guided flow (Start Set → Finish Set → rest → next set; Log without timer; correct a recorded set; add, remove and
+  change sets; add, reorder, replace and remove exercises; notes); previous performance and records; an exercise
+  summary after its last set (records marked provisional until synced); Finish and Discard with confirmation; the
+  workout summary. The next set is pre-filled once from the plan, else last time's same set, else the previous set.
+
+### Timers (FIT-41)
+
+Pure functions in `timers.ts` over stored timestamps and `now = Date.now() + clock offset` (section 3's state
+tables). The screen redraws every second and at once on returning to the foreground; nothing depends on a running
+interval, so the values are right after a refresh, a locked screen or a suspended tab. The clock offset is measured
+from `serverNow` on every response, but only from round trips under 5 s (a suspended tab or a clock jump during a
+request would skew it). The rest alert (tone via Web Audio, unlocked on the first tap; vibration only where
+`navigator.vibrate` exists) plays only when the countdown runs out while the app is visible; nothing is promised in
+the background.
+
+### Compatibility and release
+
+- The API is new; no existing contract changes. The session `planned` target accepts both FIT-49 shapes.
+- The frontend's Start button and Resume banner need the sessions API: release the backend first and verify it
+  (`GET /active` answers `204`), then the frontend.
+- Rolling the backend back removes the endpoints. A frontend still open keeps its workout on the device and keeps
+  retrying: only the API's own `SESSION_NOT_FOUND` ends a workout, a generic `404` (missing route) never does. Roll
+  the frontend back first (or with the backend) so no new workouts start; workouts already stored on the server stay
+  in the database (the previous release ignores the collection's new documents).
+
 ## 8. Requirements recorded for later tasks
 
 | Task | Requirement |
@@ -314,7 +396,7 @@ until the server confirms it. A keepalive request can also simply be dropped by 
 | WM-14 (FIT-43), WM-16 (FIT-44) | Records use `personalRecords` (`workouts/records.ts`), grouped by `recordKey` (exercise, load type, loading), values as entered: paired max weight is per dumbbell, unilateral per side, bodyweight is added weight; no 1RM estimate for bodyweight. Rep labels follow section 9 ("reps per arm", "reps per side", "total reps (both sides)", and the workout total's note); paired `totalReps` is never shown as a number of movements. Volume uses the stored loading factor. |
 | Future (FIT-46, outside the first workout release) | Independent left/right repetitions and weights for unilateral exercises. |
 | WM-4 (FIT-33), WM-5 (FIT-34), WM-10 (FIT-39) | Creates run in a transaction with `lockAccountForWrite`; per-user counts (200 / 50) checked inside it; writes conditional on `revision`; duplicate-key errors mapped to 409 (`ACTIVE_SESSION_EXISTS`, start key → return the existing session). |
-| WM-11 (FIT-40) | Offline completion drafts and unsent changes stay on the device until the server confirms them; keepalive only below 64 KiB (section 7). |
+| WM-11 (FIT-40) | Done (section 7a): offline completion drafts and unsent changes stay on the device until the server confirms them; keepalive only below 64 KiB. |
 | WM-16 (FIT-44) | "All time" covers the whole history: never truncate silently. If a range ever has to be limited, the label must say so ("since <date>"). |
 | WM-15 (FIT-45) | Tailwind scans `backend/`, so this backend change alters the frontend CSS and bundle hash (see FIT-26); the release must account for it. |
 

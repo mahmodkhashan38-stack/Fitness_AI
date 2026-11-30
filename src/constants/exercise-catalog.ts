@@ -43,10 +43,13 @@ export interface CatalogExercise {
 /** Typed against the vocabulary: a value outside it fails the frontend typecheck too. */
 export const EXERCISE_CATALOG: readonly CatalogExercise[] = EXERCISE_CATALOG_DATA
 
-const BY_ID: ReadonlyMap<string, CatalogExercise> = new Map(EXERCISE_CATALOG.map((exercise) => [exercise.id, exercise]))
+// Built on first use, so a bundle that only needs the vocabulary (e.g. the main bundle's workout
+// sync, FIT-40) doesn't keep the catalog data: no work at module load.
+let byId: ReadonlyMap<string, CatalogExercise> | null = null
 
 export function getCatalogExercise(id: string): CatalogExercise | undefined {
-  return BY_ID.get(id)
+  byId ??= new Map(EXERCISE_CATALOG.map((exercise) => [exercise.id, exercise]))
+  return byId.get(id)
 }
 
 export function catalogExercisesInGroup(group: MuscleGroup): CatalogExercise[] {

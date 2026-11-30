@@ -8,6 +8,8 @@ export const ROUTES = {
   /** Routine editor (FIT-36): a new routine, and an existing one by id. */
   workoutNew: '/workouts/new',
   workoutEdit: '/workouts/:id/edit',
+  /** The active workout (FIT-40). */
+  workoutSession: '/workouts/session',
   nutrition: '/nutrition',
   aiCoach: '/ai-coach',
   progress: '/progress',

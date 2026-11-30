@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkoutsView from '@/features/workouts/WorkoutsView'
+import { fakeActiveWorkout, WithActiveWorkout } from '@/test/active-workout'
 import { installWorkoutApi, routine, stubDialogs, type WorkoutApi } from '@/test/workout-api'
 
 let api: WorkoutApi
@@ -15,10 +16,17 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-function renderAt(path = '/workouts') {
+const page = (workout = fakeActiveWorkout()) => (
+  <WithActiveWorkout value={workout}>
+    <WorkoutsView />
+  </WithActiveWorkout>
+)
+
+function renderAt(path = '/workouts', workout = fakeActiveWorkout()) {
   const router = createMemoryRouter(
     [
-      { path: '/workouts', element: <WorkoutsView /> },
+      { path: '/workouts', element: page(workout) },
+      { path: '/workouts/session', element: <h1>Active workout</h1> },
       { path: '/workouts/new', element: <h1>New routine</h1> },
       { path: '/workouts/:id/edit', element: <h1>Edit routine</h1> },
     ],
@@ -30,19 +38,48 @@ function renderAt(path = '/workouts') {
 const card = (name: string) => screen.getByRole('article', { name })
 
 describe('Workouts page (FIT-35)', () => {
-  it('lists real routines with count, last performed date, Start (not yet available) and a menu', async () => {
+  it('lists real routines with count, last performed date, Start Workout and a menu', async () => {
     api = installWorkoutApi({ routines: [routine({ lastPerformedAt: '2026-11-25T18:00:00.000Z' }), routine({ id: '665f1c2b9d3e4a0012345679', name: 'Legs', exercises: [] })] })
     renderAt()
     expect(await screen.findByRole('article', { name: 'Push Day' })).toBeTruthy()
     expect(within(card('Push Day')).getByText('1 exercise')).toBeTruthy()
     expect(within(card('Push Day')).getByText('Last performed Nov 25, 2026')).toBeTruthy()
     expect(within(card('Legs')).getByText('Not performed yet')).toBeTruthy()
-    const start = within(card('Push Day')).getByRole('button', { name: 'Start' })
-    expect(start.getAttribute('aria-disabled')).toBe('true')
-    expect(start.getAttribute('aria-describedby')).toBeTruthy()
-    expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toMatch(/available soon/)
+    expect(within(card('Push Day')).getByRole('button', { name: 'Start Workout: Push Day' })).toBeTruthy()
     expect(within(card('Push Day')).getByRole('button', { name: 'Actions for Push Day' }).getAttribute('aria-haspopup')).toBe('menu')
     expect(api.calls).toEqual([{ method: 'GET', url: '/api/users/me/workout-routines', body: undefined }])
+  })
+
+  it('Start Workout starts the routine and opens the workout (FIT-40)', async () => {
+    api = installWorkoutApi({ routines: [routine()] })
+    const workout = fakeActiveWorkout()
+    const router = renderAt('/workouts', workout)
+    const startButton = await screen.findByRole('button', { name: 'Start Workout: Push Day' })
+    await act(async () => fireEvent.click(startButton))
+    expect(workout.start).toHaveBeenCalledWith(routine().id)
+    expect(router.state.location.pathname).toBe('/workouts/session')
+  })
+
+  it('shows start errors; a workout already in progress is offered to resume instead', async () => {
+    api = installWorkoutApi({ routines: [routine()] })
+    renderAt('/workouts', fakeActiveWorkout({ start: vi.fn(async () => ({ ok: false, reason: 'offline', message: 'Starting a workout needs a connection.' }) as const) }))
+    const startButton = await screen.findByRole('button', { name: 'Start Workout: Push Day' })
+    await act(async () => fireEvent.click(startButton))
+    expect(screen.getByText('Starting a workout needs a connection.')).toBeTruthy()
+  })
+
+  it('offers to resume the workout in progress instead of starting another', async () => {
+    api = installWorkoutApi({ routines: [routine()] })
+    const stored = { session: { routineName: 'Legs' } } as unknown as NonNullable<ReturnType<typeof fakeActiveWorkout>['workout']>
+    const inProgress = fakeActiveWorkout({ workout: stored, stored })
+    const router = renderAt('/workouts', inProgress)
+    const startButton = await screen.findByRole('button', { name: 'Start Workout: Push Day' })
+    await act(async () => fireEvent.click(startButton))
+    expect(inProgress.start).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('dialog', { name: 'A workout is in progress' })
+    expect(dialog.textContent).toMatch(/“Legs” isn’t finished yet/)
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Resume workout' })))
+    expect(router.state.location.pathname).toBe('/workouts/session')
   })
 
   it('shows the empty state with Create Workout, and an error state with Retry', async () => {
@@ -135,7 +172,7 @@ describe('Workouts page (FIT-35)', () => {
 
   it('shows the editor’s “Saved” message once', async () => {
     api = installWorkoutApi({ routines: [routine()] })
-    const router = createMemoryRouter([{ path: '/workouts', element: <WorkoutsView /> }], { initialEntries: [{ pathname: '/workouts', state: { flash: 'Saved “Push Day”.' } }] })
+    const router = createMemoryRouter([{ path: '/workouts', element: page() }], { initialEntries: [{ pathname: '/workouts', state: { flash: 'Saved “Push Day”.' } }] })
     render(<RouterProvider router={router} />)
     expect(screen.getByText('Saved “Push Day”.')).toBeTruthy()
     await screen.findByRole('article', { name: 'Push Day' })

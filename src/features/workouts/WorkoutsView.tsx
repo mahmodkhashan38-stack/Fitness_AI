@@ -5,6 +5,7 @@ import { Alert, Button, Card, Dialog, EmptyState, Menu, Skeleton, Tabs, TabsCont
 import { APP_LOCALE } from '@/constants/locale'
 import { ROUTES, routineEditPath } from '@/constants/routes'
 import { conventionChanges } from '@/features/workouts/routine-draft'
+import { useActiveWorkout } from '@/features/workouts/session/active-workout-context'
 import { useRoutines } from '@/features/workouts/useRoutines'
 import { fetchRoutine, toRoutineFormError } from '@/services/api/workout-routines'
 import type { RoutineSummary } from '@/types/workout-routine'
@@ -21,14 +22,15 @@ const errorMessage = (error: unknown, fallback: string) => toRoutineFormError(er
 interface RoutineCardProps {
   routine: RoutineSummary
   busy: boolean
+  starting: boolean
+  onStart: () => void
   onEdit: () => void
   onDuplicate: () => void
   onDelete: () => void
 }
 
-function RoutineCard({ routine, busy, onEdit, onDuplicate, onDelete }: RoutineCardProps) {
+function RoutineCard({ routine, busy, starting, onStart, onEdit, onDuplicate, onDelete }: RoutineCardProps) {
   const headingId = useId()
-  const startNoteId = useId()
   const exercises = `${routine.exerciseCount} ${routine.exerciseCount === 1 ? 'exercise' : 'exercises'}`
   return (
     <Card as="article" padding="sm" aria-labelledby={headingId} aria-busy={busy || undefined} className="flex min-w-0 flex-col gap-4" data-routine={routine.id}>
@@ -60,22 +62,10 @@ function RoutineCard({ routine, busy, onEdit, onDuplicate, onDelete }: RoutineCa
           className="-mt-1 -mr-1"
         />
       </div>
-      <div className="flex flex-col gap-1.5">
-        {/* Starting a workout arrives with the session screens (FIT-39–41): focusable, explained, inert. */}
-        <Button
-          fullWidth
-          leftIcon={<Play />}
-          aria-disabled="true"
-          aria-describedby={startNoteId}
-          onClick={(event) => event.preventDefault()}
-          className="cursor-not-allowed opacity-60 active:scale-100"
-        >
-          Start
-        </Button>
-        <p id={startNoteId} className="text-center text-caption text-foreground-muted">
-          Starting workouts is available soon.
-        </p>
-      </div>
+      {/* The visible label starts the accessible name (WCAG 2.5.3), the routine tells the cards apart. */}
+      <Button fullWidth leftIcon={<Play />} loading={starting} loadingText="Starting…" onClick={onStart} aria-label={`Start Workout: ${routine.name}`}>
+        Start Workout
+      </Button>
     </Card>
   )
 }
@@ -117,6 +107,25 @@ function WorkoutsView() {
     return typeof flash === 'string' ? { variant: 'success', text: flash } : null
   })
   const [convention, setConvention] = useState<ConventionNotice | null>(null)
+  const { workout, start } = useActiveWorkout()
+  const [startingId, setStartingId] = useState<string | null>(null)
+  const [inProgress, setInProgress] = useState(false)
+
+  // FIT-40: one workout at a time; the server starts it from the routine (the routine itself never changes).
+  const onStart = async (routine: RoutineSummary) => {
+    if (startingId) return
+    if (workout && !workout.discarding) {
+      setInProgress(true)
+      return
+    }
+    setStartingId(routine.id)
+    setNotice(null)
+    const result = await start(routine.id)
+    setStartingId(null)
+    if (result.ok) navigate(ROUTES.workoutSession)
+    else if (result.reason === 'active-exists') setInProgress(true)
+    else setNotice({ variant: 'danger', text: result.message })
+  }
 
   useEffect(() => {
     if ((location.state as { flash?: unknown } | null)?.flash !== undefined) navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
@@ -260,6 +269,8 @@ function WorkoutsView() {
                       <RoutineCard
                         routine={routine}
                         busy={busyId === routine.id}
+                        starting={startingId === routine.id}
+                        onStart={() => void onStart(routine)}
                         onEdit={() => navigate(routineEditPath(routine.id))}
                         onDuplicate={() => void onDuplicate(routine)}
                         onDelete={() => {
@@ -291,6 +302,24 @@ function WorkoutsView() {
           </div>
         </TabsContent>
       </Tabs>
+
+      <Dialog
+        open={inProgress}
+        onClose={() => setInProgress(false)}
+        title="A workout is in progress"
+        size="sm"
+        description={workout ? `“${workout.session.routineName}” isn’t finished yet. Resume it, or finish or discard it before starting another.` : undefined}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setInProgress(false)}>
+              Not now
+            </Button>
+            <Button leftIcon={<Play />} onClick={() => navigate(ROUTES.workoutSession)} data-autofocus>
+              Resume workout
+            </Button>
+          </>
+        }
+      />
 
       <Dialog
         open={confirmDelete !== null}

@@ -34,7 +34,8 @@ These rules are permanent. They apply to every session in this repository.
 
 - Done and on `main`: FIT-27 (CI), FIT-32, FIT-33 (custom exercises API), FIT-34 (workout routines API).
 - `main` is PR-only: the "Protect main" ruleset requires the three CI checks (frontend, backend, end-to-end), up-to-date branches and a pull request; force pushes and deletion are blocked.
-- Milestone in progress: FIT-35–38 (Workouts page, routine editor, Add Exercise sheet, planned sets) on branch `fit-35-38-workout-routines-ui`. Starting workouts stays unavailable until FIT-39–41.
+- Merged, awaiting production verification: FIT-35–38 (Workouts page, routine editor, Add Exercise sheet, planned sets).
+- Local, not pushed (GitHub access suspended): FIT-49 (`fit-49-backend-expand`, then `fit-49-frontend`; release in two steps) and the FIT-39–41 milestone (workout sessions API, active workout, timers) on `fit-39-41-workout-sessions`, based on FIT-49.
 - Follow-ups: FIT-47 (Node.js and npm install-script policy, due 31 Mar 2027), FIT-48 (intermittent Windows Design System tests, Low).
 - Node.js standardisation and npm install-script approvals are tracked in FIT-47. Until then, don't change `.node-version`, `engines`, Render configuration, script approvals, dependencies or npm security settings.
 - Merging into `main` auto-deploys (Render for `backend/**`, Cloudflare Workers Builds for the app). Check `docs/ci.md` before any push or merge.

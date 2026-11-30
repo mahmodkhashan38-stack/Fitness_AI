@@ -20,6 +20,7 @@ import { getFitnessProfile } from '@/services/api/fitness-profile'
 import type { AuthUser } from '@/types/auth'
 import type { FitnessProfile, FitnessProfileField } from '@/types/fitness-profile'
 import { describeAge, describeProfile } from '@/utils/fitness-profile'
+import { isSignOutCancelled } from '@/utils/sign-out-guard'
 
 type SectionId = 'personal' | 'body' | 'goals' | 'training'
 
@@ -223,9 +224,10 @@ function AccountSettingsCard({ user }: { user: AuthUser }) {
     try {
       await logout()
       navigate(ROUTES.login, { replace: true })
-    } catch {
-      setError('Couldn’t log out. Check your connection and try again.')
+    } catch (caught) {
       setLoggingOut(false)
+      if (isSignOutCancelled(caught)) return
+      setError('Couldn’t log out. Check your connection and try again.')
     }
   }
 

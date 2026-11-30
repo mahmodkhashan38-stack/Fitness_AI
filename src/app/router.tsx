@@ -5,6 +5,8 @@ import PublicLayout from '@/components/layout/PublicLayout'
 import RouteErrorFallback from '@/components/layout/RouteErrorFallback'
 import RouteLoader from '@/components/layout/RouteLoader'
 import { NAV_ITEMS } from '@/constants/navigation'
+import ActiveWorkoutProvider from '@/features/workouts/session/ActiveWorkoutProvider'
+import ResumeWorkoutBanner from '@/features/workouts/session/ResumeWorkoutBanner'
 import { DEV_ROUTES, ROUTES } from '@/constants/routes'
 import AiCoachPage from '@/pages/AiCoachPage'
 import DashboardPage from '@/pages/DashboardPage'
@@ -79,7 +81,12 @@ export const routes: RouteObject[] = [
         children: [
           {
             path: ROUTES.dashboard,
-            element: <AppShell />,
+            // The active workout (FIT-40) belongs to every signed-in screen: the Resume banner and the workout page.
+            element: (
+              <ActiveWorkoutProvider>
+                <AppShell notice={<ResumeWorkoutBanner />} />
+              </ActiveWorkoutProvider>
+            ),
             errorElement: <RouteErrorFallback />,
             children: [
               { index: true, element: <DashboardPage />, handle: handle(NAV_ITEMS.dashboard.label) },
@@ -89,6 +96,12 @@ export const routes: RouteObject[] = [
                 handle: handle(NAV_ITEMS.workouts.label),
                 HydrateFallback: RouteLoader,
                 lazy: async () => ({ Component: (await import('@/pages/WorkoutsPage')).default }),
+              },
+              {
+                path: ROUTES.workoutSession,
+                handle: handle('Workout'),
+                HydrateFallback: RouteLoader,
+                lazy: async () => ({ Component: (await import('@/pages/ActiveWorkoutPage')).default }),
               },
               {
                 path: ROUTES.workoutNew,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MANUAL_RETRY_MIN_INTERVAL_MS, RESUME_CHECK_MIN_INTERVAL_MS, SLOW_THRESHOLD_MS, STALE_CHECK_MS } from '@/constants/auth'
+import { clearStoredWorkouts } from '@/features/workouts/session/session-store'
 import { AuthContext, type AuthContextValue, type SessionUnavailability } from '@/hooks/useAuth'
 import * as accountSecurityApi from '@/services/api/account-security'
 import * as authApi from '@/services/api/auth'
@@ -7,6 +8,7 @@ import { isApiError } from '@/services/api/errors'
 import * as fitnessProfileApi from '@/services/api/fitness-profile'
 import * as profileImagesApi from '@/services/api/profile-images'
 import type { AuthStatus, AuthUser } from '@/types/auth'
+import { confirmSignOut, SignOutCancelledError } from '@/utils/sign-out-guard'
 
 
 interface AuthState {
@@ -210,12 +212,19 @@ function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback<AuthContextValue['logout']>(async () => {
+    // Unsent workout changes are synced or explicitly discarded first (the workout screen asks).
+    if (!(await confirmSignOut())) throw new SignOutCancelledError()
     await authApi.logout()
+    // Signing out removes the workout kept on this device (FIT-40).
+    clearStoredWorkouts()
     setState({ status: 'unauthenticated', user: null })
   }, [])
 
   const logoutEverywhere = useCallback<AuthContextValue['logoutEverywhere']>(async () => {
+    if (!(await confirmSignOut())) throw new SignOutCancelledError()
     await accountSecurityApi.logoutEverywhere()
+    // Signing out removes the workout kept on this device (FIT-40).
+    clearStoredWorkouts()
     setState({ status: 'unauthenticated', user: null })
   }, [])
 
@@ -225,6 +234,8 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const deleteAccount = useCallback<AuthContextValue['deleteAccount']>(async (password) => {
     await profileImagesApi.deleteAccount(password)
+    // Signing out removes the workout kept on this device (FIT-40).
+    clearStoredWorkouts()
     setState({ status: 'unauthenticated', user: null, accountDeleted: true })
   }, [])
 

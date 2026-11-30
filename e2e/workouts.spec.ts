@@ -120,7 +120,7 @@ test.describe('behaviour', () => {
     await page.goto('/workouts')
     const menu = card(page, 'Push Day').getByRole('button', { name: 'Actions for Push Day' })
     await expectTouchTarget(menu)
-    await expectTouchTarget(card(page, 'Push Day').getByRole('button', { name: 'Start' }))
+    await expectTouchTarget(card(page, 'Push Day').getByRole('button', { name: 'Start Workout: Push Day' }))
     await expect(card(page, 'Push Day').getByText('Last performed Nov 25, 2026')).toBeVisible()
 
     await menu.focus()

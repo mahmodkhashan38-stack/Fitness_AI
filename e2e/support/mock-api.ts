@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { Page, Route } from '@playwright/test'
+import type { BrowserContext, Page, Route } from '@playwright/test'
 import type { SessionInfo } from '@/types/account-security'
 import type { AuthUser } from '@/types/auth'
 import type { FitnessProfile, FitnessProfileInput } from '@/types/fitness-profile'
@@ -7,6 +7,7 @@ import type { WeightEntry } from '@/types/weight'
 import { getCatalogExercise } from '@/constants/exercise-catalog'
 import type { CustomExercise } from '@/types/custom-exercise'
 import type { PlannedSet, RoutineExercise, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
+import type { AutosaveInput, ExerciseContext, SessionExercise, WorkoutSession } from '@/types/workout-session'
 
 /**
  * A stand-in for the API, so browser tests need no backend. Payloads use the app's own types, so
@@ -33,6 +34,9 @@ export interface MockAccount {
   routines?: WorkoutRoutine[]
   /** FIT-33 custom exercises. Default: none. */
   customExercises?: CustomExercise[]
+  /** FIT-39 workouts: the active one and the completed ones (newest first). */
+  activeSession?: WorkoutSession | null
+  completedSessions?: WorkoutSession[]
 }
 
 export const CURRENT_PASSWORD = 'correct horse battery staple'
@@ -136,6 +140,87 @@ export function sampleRoutine(name: string, count: number, extra: Partial<Workou
   )
 }
 
+
+/** A workout started from a routine, as the API builds it (FIT-39): fresh ids, planned targets from the routine. */
+export function startedSession(routine: WorkoutRoutine, startedAt: string): WorkoutSession {
+  return {
+    id: mockId('77'),
+    routineId: routine.id,
+    routineName: routine.name,
+    status: 'active',
+    revision: 0,
+    startedAt,
+    timeZone: 'UTC',
+    localStartDate: startedAt.slice(0, 10),
+    exercises: routine.exercises.map(
+      (item): SessionExercise => ({
+        itemId: mockId('i'),
+        source: item.source,
+        exerciseId: item.exerciseId,
+        exerciseKey: `${item.source}:${item.exerciseId}`,
+        name: item.name,
+        ...(item.muscleGroup ? { muscleGroup: item.muscleGroup } : {}),
+        ...(item.equipment ? { equipment: item.equipment } : {}),
+        loadType: item.loadType,
+        loading: item.loading,
+        restSeconds: item.restSeconds,
+        ...(item.notes ? { notes: item.notes } : {}),
+        sets: item.sets.map((set) => ({ setId: mockId('s'), type: set.type, planned: { ...(set.reps !== undefined ? { reps: set.reps } : {}), minReps: set.minReps, maxReps: set.maxReps, ...(set.weightKg !== undefined ? { weightKg: set.weightKg } : {}) }, corrected: false })),
+      }),
+    ),
+    createdAt: startedAt,
+    updatedAt: startedAt,
+  }
+}
+
+/** Previous performance and records from completed workouts (simplified: records from the done sets). */
+function contextFor(account: MockAccount, keys: string[]): ExerciseContext[] {
+  return [...new Set(keys)].map((key) => {
+    const withKey = (account.completedSessions ?? []).filter((session) => session.exercises.some((exercise) => exercise.exerciseKey === key))
+    const latest = withKey[0]?.exercises.find((exercise) => exercise.exerciseKey === key)
+    const done = latest?.sets.filter((set) => set.endedAt !== undefined && set.type === 'normal') ?? []
+    return {
+      exerciseKey: key,
+      previous: latest ? { sessionId: withKey[0]!.id, startedAt: withKey[0]!.startedAt, loadType: latest.loadType, loading: latest.loading, sets: done.map((set) => ({ type: set.type, ...(set.weightKg !== undefined ? { weightKg: set.weightKg } : {}), reps: set.reps ?? 0 })) } : null,
+      records: latest
+        ? [{ recordKey: `${key}#${latest.loadType}/${latest.loading}`, exerciseKey: key, loadType: latest.loadType, loading: latest.loading, maxWeightKg: Math.max(0, ...done.map((set) => set.weightKg ?? 0)) || null, bestE1rmKg: null, maxReps: Math.max(0, ...done.map((set) => set.reps ?? 0)) || null }]
+        : [],
+    }
+  })
+}
+
+/** Applies an autosave like the API: metadata and planned targets by id, `corrected` when a recorded set changes. */
+function applyAutosave(session: WorkoutSession, input: AutosaveInput): WorkoutSession {
+  const items = new Map(session.exercises.map((exercise) => [exercise.itemId, exercise]))
+  const sets = new Map(session.exercises.flatMap((exercise) => exercise.sets.map((set) => [set.setId, set] as const)))
+  const exercises = input.exercises.map((item): SessionExercise => {
+    const before = items.get(item.itemId)
+    const catalog = getCatalogExercise(item.exerciseId)
+    const identity = before ?? { name: catalog?.name ?? 'Unknown', ...(catalog ? { muscleGroup: catalog.group, equipment: catalog.equipment } : {}), loadType: catalog?.loadType ?? 'external', loading: catalog?.loading ?? 'bilateral' }
+    return {
+      itemId: item.itemId,
+      source: item.source,
+      exerciseId: item.exerciseId,
+      exerciseKey: `${item.source}:${item.exerciseId}`,
+      name: identity.name,
+      ...(identity.muscleGroup ? { muscleGroup: identity.muscleGroup } : {}),
+      ...(identity.equipment ? { equipment: identity.equipment } : {}),
+      loadType: identity.loadType,
+      loading: identity.loading,
+      restSeconds: item.restSeconds,
+      ...(item.notes ? { notes: item.notes } : {}),
+      sets: item.sets.map((set) => {
+        const stored = sets.get(set.setId)
+        const corrected = stored?.corrected === true || (stored?.endedAt !== undefined && (stored.weightKg !== set.weightKg || stored.reps !== set.reps))
+        return { ...set, ...(stored?.planned ? { planned: stored.planned } : {}), corrected }
+      }),
+    }
+  })
+  const { restTimer: _timer, ...rest } = session
+  void _timer
+  return { ...rest, exercises, ...(input.restTimer ? { restTimer: input.restTimer } : {}), revision: session.revision + 1 }
+}
+
 const summary = (routine: WorkoutRoutine) => ({
   id: routine.id,
   name: routine.name,
@@ -209,7 +294,8 @@ const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 /** Answers /api/* for `initial` (null: signed out). */
-export async function mockApi(page: Page, initial: MockAccount | null): Promise<MockApi> {
+/** Mocks the API for one page, or for every page of a browser context (several tabs sharing one server). */
+export async function mockApi(page: Page | BrowserContext, initial: MockAccount | null): Promise<MockApi> {
   let account: MockAccount | null = initial ? structuredClone(initial) : null
   let imageVersion = 0
   const api: MockApi = { unexpected: [], writes: [], account: () => account }
@@ -287,6 +373,60 @@ export async function mockApi(page: Page, initial: MockAccount | null): Promise<
         const updated = storedRoutine({ name: input.name, exercises: input.exercises }, account, { id: found.id, createdAt: found.createdAt, revision: found.revision + 1 })
         account = { ...account, routines: [updated, ...routines.filter((entry) => entry !== found)] }
         return json(route, 200, updated)
+      }
+    }
+    // ---- Workout sessions (FIT-39). serverNow follows the page's clock, so mocked clocks stay in step. ----
+    const sessionsPath = '/api/users/me/workout-sessions'
+    if (url.pathname.startsWith(sessionsPath) && account) {
+      const pageClock = 'evaluate' in page ? await page.evaluate(() => Date.now()).catch(() => Date.now()) : Date.now()
+      const serverNow = new Date(pageClock).toISOString()
+      const respond = (status: number, session: WorkoutSession) => json(route, status, { session, context: contextFor(account!, session.exercises.map((exercise) => exercise.exerciseKey)), serverNow })
+      const active = account.activeSession ?? null
+      if (call === `POST ${sessionsPath}`) {
+        api.writes.push({ call, body })
+        const input = body as { routineId: string | null; startKey: string; clientStartedAt: string }
+        if (active) return json(route, 409, { error: { code: 'ACTIVE_SESSION_EXISTS', message: 'x', current: active } })
+        const routine = (account.routines ?? []).find((entry) => entry.id === input.routineId)
+        if (!routine) return json(route, 404, { error: { code: 'ROUTINE_NOT_FOUND', message: 'x' } })
+        const created = startedSession(routine, input.clientStartedAt)
+        account = { ...account, activeSession: created }
+        return respond(201, created)
+      }
+      if (call === `GET ${sessionsPath}/active`) return active ? respond(200, active) : route.fulfill({ status: 204 })
+      if (call === `GET ${sessionsPath}/exercise-context`) return json(route, 200, { context: contextFor(account, (url.searchParams.get('keys') ?? '').split(',')) })
+      const one = new RegExp(`^(GET|PUT|DELETE|POST) ${sessionsPath}/([^/]+)(/complete)?$`).exec(call)
+      if (one) {
+        const [, method, id, complete] = one
+        const completed = (account.completedSessions ?? []).find((entry) => entry.id === id)
+        const found = active?.id === id ? active : completed
+        if (!found) return json(route, 404, { error: { code: 'SESSION_NOT_FOUND', message: 'x' } })
+        if (method === 'GET') return respond(200, found)
+        if (method !== 'GET') api.writes.push({ call, body })
+        if (found.status === 'completed') {
+          if (complete) return respond(200, found)
+          return json(route, 409, { error: { code: 'SESSION_COMPLETED', message: 'x', current: found } })
+        }
+        const input = body as { revision: number }
+        if (method === 'DELETE') {
+          account = { ...account, activeSession: null }
+          return route.fulfill({ status: 204 })
+        }
+        if (input.revision !== found.revision) return json(route, 409, { error: { code: 'SESSION_REVISION_CONFLICT', message: 'x', current: found } })
+        if (method === 'PUT') {
+          const saved = { ...applyAutosave(found, body as AutosaveInput), updatedAt: serverNow }
+          account = { ...account, activeSession: saved }
+          return json(route, 200, { revision: saved.revision, updatedAt: saved.updatedAt, serverNow })
+        }
+        const { restTimer: _timer, ...rest } = found
+        void _timer
+        const done: WorkoutSession = { ...rest, status: 'completed', finishedAt: (body as { finishedAt: string }).finishedAt, revision: found.revision + 1, updatedAt: serverNow }
+        account = {
+          ...account,
+          activeSession: null,
+          completedSessions: [done, ...(account.completedSessions ?? [])],
+          routines: (account.routines ?? []).map((entry) => (entry.id === done.routineId ? { ...entry, lastPerformedAt: done.startedAt } : entry)),
+        }
+        return respond(200, done)
       }
     }
     if (call === 'GET /api/users/me/custom-exercises' && account) return json(route, 200, { exercises: account.customExercises ?? [] })
