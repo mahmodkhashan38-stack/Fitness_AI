@@ -6,7 +6,7 @@ import type { FitnessProfile, FitnessProfileInput } from '@/types/fitness-profil
 import type { WeightEntry } from '@/types/weight'
 import { getCatalogExercise } from '@/constants/exercise-catalog'
 import type { CustomExercise } from '@/types/custom-exercise'
-import type { RoutineExercise, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
+import type { PlannedSet, RoutineExercise, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
 
 /**
  * A stand-in for the API, so browser tests need no backend. Payloads use the app's own types, so
@@ -110,7 +110,9 @@ export function storedRoutine(input: RoutineInput, account: Pick<MockAccount, 'c
     const identity = catalog
       ? { name: catalog.name, muscleGroup: catalog.group, equipment: catalog.equipment, loadType: catalog.loadType, loading: catalog.loading }
       : { name: custom?.name ?? 'Unknown', ...(custom?.muscleGroup ? { muscleGroup: custom.muscleGroup } : {}), ...(custom?.equipment ? { equipment: custom.equipment } : {}), loadType: custom?.loadType ?? 'external', loading: custom?.loading ?? 'bilateral' }
-    return { ...item, ...identity }
+    // Like the API during the FIT-49 expand phase: exact reps are mirrored into the range; a range is kept.
+    const sets = item.sets.map((set): PlannedSet => ('reps' in set ? { ...set, minReps: set.reps, maxReps: set.reps } : set))
+    return { ...item, ...identity, sets }
   })
   return { id: mockId('66'), name: input.name, exercises, revision: 0, createdAt: ROUTINE_TIME, updatedAt: ROUTINE_TIME, ...extra }
 }
@@ -126,7 +128,7 @@ export function sampleRoutine(name: string, count: number, extra: Partial<Workou
         source: 'catalog' as const,
         exerciseId: ids[index % ids.length]!,
         restSeconds: 90,
-        sets: [0, 1, 2].map((s) => ({ setId: `set-${name.length}-${index}-${s}`, type: 'normal' as const, minReps: 8, maxReps: 12, ...(index % 3 === 2 ? {} : { weightKg: 40 + index * 5 }) })),
+        sets: [0, 1, 2].map((s) => ({ setId: `set-${name.length}-${index}-${s}`, type: 'normal' as const, reps: 10, ...(index % 3 === 2 ? {} : { weightKg: 40 + index * 5 }) })),
       })),
     },
     {},

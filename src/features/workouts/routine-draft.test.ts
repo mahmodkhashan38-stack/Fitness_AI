@@ -21,13 +21,12 @@ const pushUp = getCatalogExercise('chest.push-up')!
 const draft = (overrides: Partial<RoutineDraft> = {}): RoutineDraft => ({ name: 'Push Day', exercises: [itemFromCatalog(bench)], ...overrides })
 
 describe('new items', () => {
-  it('copy the exercise metadata, three 8–12 sets, 90 s rest and fresh API-safe ids', () => {
+  it('copy the exercise metadata, one set of 10 reps without weight, 90 s rest and API-safe ids (FIT-49)', () => {
     const item = itemFromCatalog(bench)
     expect(item).toMatchObject({ source: 'catalog', exerciseId: bench.id, name: bench.name, loading: bench.loading, restSeconds: 90, restTouched: false, notes: '' })
-    expect(item.sets).toHaveLength(3)
-    expect(item.sets[0]).toMatchObject({ type: 'normal', minReps: '8', maxReps: '12', weightKg: '' })
+    expect(item.sets).toEqual([{ setId: expect.any(String), type: 'normal', reps: '10', weightKg: '' }])
     const ids = [item.itemId, ...item.sets.map((set) => set.setId)]
-    expect(new Set(ids).size).toBe(4)
+    expect(new Set(ids).size).toBe(2)
     for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_-]{1,36}$/)
     const custom = itemFromCustom({ id: 'c1', name: 'Fly', loadType: 'external', loading: 'paired', revision: 0, createdAt: '', updatedAt: '' })
     expect(custom).toMatchObject({ source: 'custom', exerciseId: 'c1', loading: 'paired' })
@@ -35,8 +34,22 @@ describe('new items', () => {
   })
 
   it('rest defaults to 60 s when most sets are warm-ups (FIT-38)', () => {
-    expect(defaultRest([newSet('warmup'), newSet('warmup'), newSet()])).toBe(60)
-    expect(defaultRest([newSet('warmup'), newSet()])).toBe(90)
+    const warmup = { ...newSet(), type: 'warmup' as const }
+    expect(defaultRest([warmup, { ...warmup }, newSet()])).toBe(60)
+    expect(defaultRest([warmup, newSet()])).toBe(90)
+  })
+
+  it('a new set copies the previous set’s type, weight and exact reps, with a fresh id (FIT-49)', () => {
+    const previous = { setId: 'a', type: 'warmup' as const, reps: '6', weightKg: '82.5' }
+    expect(newSet(previous)).toEqual({ setId: expect.not.stringMatching(/^a$/), type: 'warmup', reps: '6', weightKg: '82.5' })
+    expect(newSet({ ...previous, weightKg: '' })).toMatchObject({ reps: '6', weightKg: '' })
+  })
+
+  it('a new set uses the defaults after a set without valid exact reps, and never copies a legacy range', () => {
+    const legacy = { setId: 'a', type: 'normal' as const, reps: '', weightKg: '60', range: { min: 8, max: 12 } }
+    expect(newSet(legacy)).toEqual({ setId: expect.any(String), type: 'normal', reps: '10', weightKg: '' })
+    expect(newSet({ ...legacy, range: undefined, reps: '0' })).toMatchObject({ reps: '10', weightKg: '' })
+    expect(newSet({ ...legacy, range: undefined, reps: '12.5' })).toMatchObject({ reps: '10', weightKg: '' })
   })
 })
 
@@ -60,9 +73,9 @@ describe('validation (same rules and paths as the API)', () => {
   it('checks every set on its own with field paths', () => {
     const item = itemFromCatalog(bench)
     item.sets = [
-      { ...newSet(), minReps: '0' },
-      { ...newSet(), minReps: '10', maxReps: '8' },
-      { ...newSet(), maxReps: '12.5' },
+      { ...newSet(), reps: '0' },
+      { ...newSet(), reps: '' },
+      { ...newSet(), reps: '12.5' },
       { ...newSet(), weightKg: '60.1' },
       { ...newSet(), weightKg: '-5' },
       { ...newSet(), weightKg: '1e2' },
@@ -70,9 +83,9 @@ describe('validation (same rules and paths as the API)', () => {
     ]
     const errors = validateDraft(draft({ exercises: [item] }))
     expect(errors).toEqual({
-      'exercises.0.sets.0.minReps': MESSAGES.reps,
-      'exercises.0.sets.1.maxReps': MESSAGES.repRange,
-      'exercises.0.sets.2.maxReps': MESSAGES.reps,
+      'exercises.0.sets.0.reps': MESSAGES.reps,
+      'exercises.0.sets.1.reps': MESSAGES.reps,
+      'exercises.0.sets.2.reps': MESSAGES.reps,
       'exercises.0.sets.3.weightKg': MESSAGES.weightKg,
       'exercises.0.sets.4.weightKg': MESSAGES.weightKg,
       'exercises.0.sets.5.weightKg': MESSAGES.weightKg,
@@ -107,7 +120,10 @@ describe('request and change tracking', () => {
         loading: 'bilateral',
         restSeconds: 120,
         notes: 'Pause',
-        sets: [{ setId: 's1', type: 'warmup', minReps: 10, maxReps: 10, weightKg: 40 }],
+        sets: [
+          { setId: 's1', type: 'warmup', reps: 10, minReps: 10, maxReps: 10, weightKg: 40 },
+          { setId: 's2', type: 'normal', minReps: 8, maxReps: 12 },
+        ],
       },
     ],
     revision: 2,
@@ -115,18 +131,49 @@ describe('request and change tracking', () => {
     updatedAt: '',
   }
 
-  it('round-trips a stored routine into exactly what the API accepts (no metadata)', () => {
-    expect(toRoutineInput(draftFromRoutine(routine))).toEqual({
+  it('round-trips a stored routine into exactly what the API accepts: exact reps, and a pre-FIT-49 range unchanged', () => {
+    const loaded = draftFromRoutine(routine)
+    expect(loaded.exercises[0]!.sets).toEqual([
+      { setId: 's1', type: 'warmup', reps: '10', weightKg: '40' },
+      { setId: 's2', type: 'normal', reps: '', weightKg: '', range: { min: 8, max: 12 } },
+    ])
+    expect(validateDraft(loaded)).toEqual({})
+    expect(toRoutineInput(loaded)).toEqual({
       name: 'Push Day',
-      exercises: [{ itemId: 'i1', source: 'catalog', exerciseId: bench.id, restSeconds: 120, notes: 'Pause', sets: [{ setId: 's1', type: 'warmup', minReps: 10, maxReps: 10, weightKg: 40 }] }],
+      exercises: [
+        {
+          itemId: 'i1',
+          source: 'catalog',
+          exerciseId: bench.id,
+          restSeconds: 120,
+          notes: 'Pause',
+          sets: [
+            { setId: 's1', type: 'warmup', reps: 10, weightKg: 40 },
+            { setId: 's2', type: 'normal', minReps: 8, maxReps: 12 },
+          ],
+        },
+      ],
     })
+  })
+
+  it('a legacy 10–10 range stays a range until exact reps are typed, and then converts only that set', () => {
+    const legacy: WorkoutRoutine = { ...routine, exercises: [{ ...routine.exercises[0]!, sets: [{ setId: 'x', type: 'normal', minReps: 10, maxReps: 10 }, routine.exercises[0]!.sets[1]!] }] }
+    const loaded = draftFromRoutine(legacy)
+    expect(toRoutineInput(loaded).exercises[0]!.sets[0]).toEqual({ setId: 'x', type: 'normal', minReps: 10, maxReps: 10 })
+    const sets = loaded.exercises[0]!.sets
+    const edited = { ...loaded, exercises: [{ ...loaded.exercises[0]!, sets: [sets[0]!, { ...sets[1]!, reps: '9' }] }] }
+    expect(toRoutineInput(edited).exercises[0]!.sets).toEqual([
+      { setId: 'x', type: 'normal', minReps: 10, maxReps: 10 },
+      { setId: 's2', type: 'normal', reps: 9 },
+    ])
+    expect(draftKey(edited)).not.toBe(draftKey(loaded))
   })
 
   it('tracks changes by what would be saved', () => {
     const loaded = draftFromRoutine(routine)
     const key = draftKey(loaded)
     expect(draftKey({ ...loaded, name: ' Push  Day ' })).toBe(key)
-    expect(draftKey({ ...loaded, exercises: [{ ...loaded.exercises[0]!, sets: [{ ...loaded.exercises[0]!.sets[0]!, weightKg: '40.0' }] }] })).toBe(key)
+    expect(draftKey({ ...loaded, exercises: [{ ...loaded.exercises[0]!, sets: loaded.exercises[0]!.sets.map((set) => ({ ...set, weightKg: set.weightKg && '40.0' })) }] })).toBe(key)
     expect(draftKey({ ...loaded, name: 'Pull Day' })).not.toBe(key)
     expect(draftKey({ ...loaded, exercises: [{ ...loaded.exercises[0]!, restSeconds: 90 }] })).not.toBe(key)
   })

@@ -54,14 +54,25 @@ test.describe('behaviour', () => {
     await expect(sheet(page)).toBeHidden()
 
     const bench = exercise(page, 'Barbell Bench Press')
-    const weights = bench.getByLabel(/^kg/)
+    // FIT-49: Set number, type, weight (kg), exact reps and remove; one set of 10 reps to start.
+    const weights = bench.getByLabel('Weight (kg)')
+    const reps = bench.getByLabel('Reps', { exact: true })
+    await expect(weights).toHaveCount(1)
     await expect(weights.first()).toHaveAttribute('inputmode', 'decimal')
-    await expect(bench.getByLabel('Min reps').first()).toHaveAttribute('inputmode', 'numeric')
+    await expect(reps.first()).toHaveAttribute('inputmode', 'numeric')
+    await expect(reps.first()).toHaveValue('10')
     await weights.nth(0).fill('60')
+    await reps.nth(0).fill('8')
+    await bench.getByRole('button', { name: 'Add set' }).click()
+    await expect(reps.nth(1)).toHaveValue('8')
     await weights.nth(1).fill('62.5')
-    await weights.nth(2).fill('62.5')
+    await bench.getByRole('button', { name: 'Add set' }).click()
+    await expect(weights.nth(2)).toHaveValue('62.5')
     await exercise(page, 'Push-up').getByLabel('Notes').fill('Full range of motion')
-    await expectTouchTarget(bench.getByLabel('Min reps').first())
+    await expectTouchTarget(reps.first())
+    await expectTouchTarget(bench.getByRole('button', { name: /Remove set 1/ }))
+    // The compact set rows fit the screen without sideways scrolling.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
 
     await page.getByRole('button', { name: 'Save routine' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Workouts' })).toBeVisible()
@@ -69,10 +80,12 @@ test.describe('behaviour', () => {
     await expect(card(page, 'Push Day')).toContainText('2 exercises')
     const write = api.writes.at(-1)!
     expect(write.call).toBe('POST /api/users/me/workout-routines')
-    const body = write.body as { name: string; exercises: { exerciseId: string; sets: { weightKg?: number }[]; notes?: string }[] }
+    const body = write.body as { name: string; exercises: { exerciseId: string; sets: { reps?: number; minReps?: number; weightKg?: number }[]; notes?: string }[] }
     expect(body.name).toBe('Push Day')
     expect(body.exercises.map((item) => item.exerciseId)).toEqual(['chest.barbell-bench-press', 'chest.push-up'])
     expect(body.exercises[0]!.sets.map((set) => set.weightKg)).toEqual([60, 62.5, 62.5])
+    expect(body.exercises[0]!.sets.map((set) => set.reps)).toEqual([8, 8, 8])
+    expect(body.exercises.flatMap((item) => item.sets).some((set) => 'minReps' in set)).toBe(false)
     expect(body.exercises[1]!.sets.every((set) => !('weightKg' in set))).toBe(true)
     expect(body.exercises[1]!.notes).toBe('Full range of motion')
     expect(api.unexpected).toEqual([])
@@ -90,7 +103,7 @@ test.describe('behaviour', () => {
     await sheet(page).getByRole('button', { name: 'Create and select' }).click()
     await expect(sheet(page).getByRole('checkbox', { name: /Landmine Press/ })).toBeChecked()
     await sheet(page).getByRole('button', { name: 'Add (1)' }).click()
-    await expect(exercise(page, 'Landmine Press').getByLabel('kg per side').first()).toBeVisible()
+    await expect(exercise(page, 'Landmine Press').getByLabel('Weight (kg per side)').first()).toBeVisible()
     await page.getByRole('button', { name: 'Save routine' }).click()
     await expect(card(page, 'Shoulders')).toBeVisible()
 
@@ -149,10 +162,10 @@ test.describe('behaviour', () => {
     await card(page, 'Legs').getByRole('button', { name: 'Actions for Legs' }).click()
     await page.getByRole('menuitem', { name: 'Edit' }).click()
     const set = exercise(page, 'Barbell Bench Press')
-    await set.getByLabel('Max reps').first().fill('3')
+    await set.getByLabel('Reps', { exact: true }).first().fill('0')
     await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(set.getByText('Must be at least the minimum reps.')).toBeVisible()
-    await expect(set.getByLabel('Max reps').first()).toBeFocused()
+    await expect(set.getByText('Enter whole reps from 1 to 100.')).toBeVisible()
+    await expect(set.getByLabel('Reps', { exact: true }).first()).toBeFocused()
 
     await page.getByRole('navigation', { name: 'Primary' }).first().getByRole('link', { name: 'Progress' }).click()
     const leave = page.getByRole('alertdialog', { name: 'Leave without saving?' })

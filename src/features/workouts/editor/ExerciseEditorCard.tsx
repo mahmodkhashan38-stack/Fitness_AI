@@ -19,10 +19,10 @@ function restOptions(current: number) {
 
 /** What the weight field means for this exercise (FIT-31 conventions). */
 function weightLabel(loading: Loading, loadType: LoadType): { label: string; helper: string } {
-  if (loadType === 'bodyweight') return { label: 'Added kg', helper: 'Leave empty for bodyweight only.' }
-  if (loading === 'paired') return { label: 'kg each', helper: 'Weight of one dumbbell, cable or band.' }
-  if (loading === 'unilateral') return { label: 'kg per side', helper: 'Weight used on one side.' }
-  return { label: 'kg', helper: 'Total weight. Leave empty for no target.' }
+  if (loadType === 'bodyweight') return { label: 'Added weight (kg)', helper: 'Leave the weight empty for bodyweight only.' }
+  if (loading === 'paired') return { label: 'Weight (kg each)', helper: 'Weight of one dumbbell, cable or band.' }
+  if (loading === 'unilateral') return { label: 'Weight (kg per side)', helper: 'Weight used on one side.' }
+  return { label: 'Weight (kg)', helper: 'Total weight. Leave empty for no target.' }
 }
 
 export interface ExerciseEditorCardProps {
@@ -107,57 +107,26 @@ function ExerciseEditorCard({ item, index, count, errors, convention, onChange, 
           {item.sets.map((set, s) => {
             const setPath = `${path}.sets.${s}`
             return (
-              <li key={set.setId} className="rounded-control border border-border bg-surface-muted p-3" data-set={set.setId}>
-                <fieldset className="flex min-w-0 flex-col gap-3">
+              <li key={set.setId} className="rounded-control border border-border bg-surface-muted p-2.5" data-set={set.setId}>
+                <fieldset className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 sm:grid-cols-[auto_minmax(0,8rem)_minmax(0,1fr)_auto]">
                   <legend className="sr-only">
                     Set {s + 1} of {item.name}
                   </legend>
-                  <div className="flex items-end gap-2">
-                    <span className="flex h-11 shrink-0 items-center text-label text-foreground" aria-hidden="true">
-                      Set {s + 1}
-                    </span>
-                    <Select
-                      label={`Set ${s + 1} type`}
-                      hideLabel
-                      options={[
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'warmup', label: 'Warm-up' },
-                      ]}
-                      value={set.type}
-                      onChange={(event) => updateSet(s, { type: event.target.value === 'warmup' ? 'warmup' : 'normal' })}
-                      containerClassName="min-w-0 flex-1"
-                    />
-                    <IconButton
-                      label={`Remove set ${s + 1} of ${item.name}`}
-                      icon={<Trash2 />}
-                      variant="ghost"
-                      disabled={item.sets.length <= 1}
-                      onClick={() => setSets(item.sets.filter((_, other) => other !== s))}
-                    />
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <Input
-                      label="Min reps"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      enterKeyHint="next"
-                      autoComplete="off"
-                      value={set.minReps}
-                      onChange={(event) => updateSet(s, { minReps: event.target.value })}
-                      error={errors[`${setPath}.minReps`]}
-                      data-field={`${setPath}.minReps`}
-                    />
-                    <Input
-                      label="Max reps"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      enterKeyHint="next"
-                      autoComplete="off"
-                      value={set.maxReps}
-                      onChange={(event) => updateSet(s, { maxReps: event.target.value })}
-                      error={errors[`${setPath}.maxReps`]}
-                      data-field={`${setPath}.maxReps`}
-                    />
+                  <span className="flex h-11 min-w-12 items-center text-label text-foreground" aria-hidden="true">
+                    Set {s + 1}
+                  </span>
+                  <Select
+                    label={`Set ${s + 1} type`}
+                    hideLabel
+                    options={[
+                      { value: 'normal', label: 'Normal' },
+                      { value: 'warmup', label: 'Warm-up' },
+                    ]}
+                    value={set.type}
+                    onChange={(event) => updateSet(s, { type: event.target.value === 'warmup' ? 'warmup' : 'normal' })}
+                    containerClassName="min-w-0"
+                  />
+                  <div className="order-last col-span-3 grid grid-cols-2 items-start gap-2 sm:order-none sm:col-span-1">
                     <Input
                       label={weight.label}
                       inputMode="decimal"
@@ -169,7 +138,27 @@ function ExerciseEditorCard({ item, index, count, errors, convention, onChange, 
                       error={errors[`${setPath}.weightKg`]}
                       data-field={`${setPath}.weightKg`}
                     />
+                    <Input
+                      label="Reps"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      enterKeyHint="next"
+                      autoComplete="off"
+                      placeholder={set.range ? `${set.range.min}–${set.range.max}` : undefined}
+                      value={set.reps}
+                      onChange={(event) => updateSet(s, { reps: event.target.value })}
+                      error={errors[`${setPath}.reps`]}
+                      helperText={set.range && set.reps.trim() === '' ? `Planned as ${set.range.min}–${set.range.max} reps` : undefined}
+                      data-field={`${setPath}.reps`}
+                    />
                   </div>
+                  <IconButton
+                    label={`Remove set ${s + 1} of ${item.name}`}
+                    icon={<Trash2 />}
+                    variant="ghost"
+                    disabled={item.sets.length <= 1}
+                    onClick={() => setSets(item.sets.filter((_, other) => other !== s))}
+                  />
                 </fieldset>
               </li>
             )
@@ -181,7 +170,7 @@ function ExerciseEditorCard({ item, index, count, errors, convention, onChange, 
           leftIcon={<Plus />}
           className="self-start"
           disabled={item.sets.length >= L.setsPerExercise}
-          onClick={() => setSets([...item.sets, newSet(item.sets.at(-1)?.type ?? 'normal', item.sets.at(-1))])}
+          onClick={() => setSets([...item.sets, newSet(item.sets.at(-1))])}
         >
           Add set
         </Button>

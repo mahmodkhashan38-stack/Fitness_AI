@@ -83,7 +83,7 @@ Deleting one removes it from the library only (routines keep their copied name; 
 |---|---|
 | `userId`, `name` | as above |
 | `exercises[]` | 1–30 items (see *Exercise snapshot*), each with `sets[]`: 1–20 planned sets |
-| planned set | `setId`, `type` (`normal` or `warmup`), `minReps` and `maxReps` (whole 1–100, `maxReps ≥ minReps`), `weightKg?` (target; absent or null = none) |
+| planned set | `setId`, `type` (`normal` or `warmup`), `reps?` (exact target, whole 1–100; FIT-49), `minReps` and `maxReps` (whole 1–100, `maxReps ≥ minReps`; for an exact set always `= reps`), `weightKg?` (target; absent or null = none). See *Planned sets: exact reps (FIT-49)*. |
 | `revision` | whole number ≥ 0, default 0 |
 | `lastPerformedAt?` | Date |
 
@@ -99,9 +99,9 @@ Deleting one removes it from the library only (routines keep their copied name; 
 
 - **Request:**
   - `name` and `exercises`, plus `revision` on `PUT`. Strict keys at every level.
-  - Each item has only `itemId`, `source`, `exerciseId`, `restSeconds`, `notes?` and `sets`. Each set has `setId`, `type`, `minReps`, `maxReps` and `weightKg?`; `null` means no target weight.
+  - Each item has only `itemId`, `source`, `exerciseId`, `restSeconds`, `notes?` and `sets`. Each set has `setId`, `type`, `weightKg?` (`null` means no target weight) and either `reps` (exact) or `minReps` and `maxReps` (a range, accepted for pre-FIT-49 data and cached clients). Both or neither is `400` on `…sets.N.reps`.
   - Client-sent exercise metadata (`name`, `muscleGroup`, `equipment`, `loadType`, `loading`) is `400`.
-  - Field errors are keyed by path, e.g. `exercises.2.sets.0.maxReps`.
+  - Field errors are keyed by path, e.g. `exercises.2.sets.0.reps`.
 - **Metadata:** built by the server.
   - A new catalog item comes from the current catalog. An unknown id is `400`.
   - A new custom item comes from the user's own custom exercise, found by `_id` and `userId`. A foreign or unknown id is `400`.
@@ -119,7 +119,38 @@ Deleting one removes it from the library only (routines keep their copied name; 
   - Model validation errors are `400 VALIDATION_FAILED` with friendly FIT-31 messages, and never echo values.
   - A `GuardedWriteError` is `500`.
 - **Deleting** a routine never changes a session.
-- **Payload:** the largest request (30 exercises, 150 sets, every string at its longest) measures 48 KB raw and 75 KB with all non-ASCII `\u`-escaped, under the 100 KB limit (`tests/workout-routines.test.ts`).
+- **Payload:** the largest request (30 exercises, 150 sets, every string at its longest, each set with `reps` and the mirrored range as an upper bound for either shape) measures 59 KB raw and 92 KB with all non-ASCII `\u`-escaped, under the 100 KB limit (`tests/workout-sizes.test.ts`).
+
+### Planned sets: exact reps (FIT-49)
+
+A planned set targets an exact number of reps. Sets planned as a range before FIT-49 are kept as they are:
+they are never converted, and the editor shows them as "Planned as 8–12 reps" until the user types exact
+reps for that set. FIT-49 is the **expand** phase of an expand/contract change:
+
+- **Storage:** an exact set stores `reps` and mirrors it into `minReps = maxReps = reps` (the model refuses a
+  mismatch). A pre-FIT-49 set stores only `minReps`/`maxReps`. The session `planned` target (FIT-39–41) uses
+  the same shape, so a workout started from either kind of set keeps its target.
+- **Responses:** `reps` when exact, and `minReps`/`maxReps` always, so a cached pre-FIT-49 app can read every set.
+- **Requests:** exact `{ reps }` or a range `{ minReps, maxReps }`. A range equal to the stored exact set's reps
+  (same `setId`) stays exact: that is a cached old app sending the mirror back unchanged. Any other range is
+  stored as a range. A no-op save keeps the revision.
+- **Editor:** a new exercise starts with one normal set of 10 reps and no weight. "Add set" copies the previous
+  set's type, weight and reps when that set has valid exact reps, otherwise it uses the defaults.
+
+**Deployment and rollback**
+
+| Situation | Result |
+|---|---|
+| Backend released first (step 1 below) | Old cached apps read the mirror and save ranges; exact sets stay exact. |
+| New app on the old backend (deploy window) | Exact-only requests are `400`; nothing is written. Retrying after the backend is live works. |
+| Backend rolled back | Stored exact sets have a valid range, so the previous release reads and validates them (tested against its schema) and shows N–N. If it saves them, `reps` is dropped but the equal range is kept: no data loss; after roll-forward they show as N–N ranges, never converted automatically. |
+| Frontend rolled back | It is a pre-FIT-49 app: it reads the mirror and saves ranges, as above. |
+
+Because a merge to `main` deploys both sides at once and Cloudflare usually finishes before Render, release in two
+steps: first the backend (models, validation, service), verified on production (`GET` responses include `reps`
+for a newly saved set and an old range still reads unchanged); then the frontend. The frontend change alone is
+not safe to release before the backend. The **contract** phase (a separate task, once no pre-FIT-49 app is in use and ranges have been
+reviewed) can stop accepting ranges in requests and stop writing the mirror; it must not drop stored ranges.
 
 **Exercise snapshot** (routine items and session exercises): `itemId`, `source` (`catalog` or `custom`),
 `exerciseId` (catalog: `<group>.<slug>`, ≤ 80 characters; custom: an ObjectId), `name` (copied when added),
@@ -141,7 +172,7 @@ trusted and fixed), `restSeconds` (0–600 in 5 s steps), `notes?`.
 | `timeZone` | IANA zone of the device at the start (checked with `Intl`) |
 | `localStartDate` | `YYYY-MM-DD`: the start's calendar day in `timeZone`, **derived on every save** |
 | `exercises[]` | 0–30 exercise snapshots plus `exerciseKey` (derived: `catalog:<id>` or `custom:<id>`), `sets[]` (0–20) and `summary?` |
-| session set | `setId`, `type`, `planned?` (`minReps`, `maxReps`, `weightKg?`), `weightKg?` (actual; added weight for bodyweight), `reps?` (whole 0–100; required once done), `startedAt?`, `endedAt?`, `restTargetSeconds?`, `corrected` (weight or reps changed after recording) |
+| session set | `setId`, `type`, `planned?` (`reps?`, `minReps`, `maxReps`, `weightKg?`: the routine set's target, same rules as a planned set), `weightKg?` (actual; added weight for bodyweight), `reps?` (whole 0–100; required once done), `startedAt?`, `endedAt?`, `restTargetSeconds?`, `corrected` (weight or reps changed after recording) |
 | `restTimer?` | the current rest countdown: `afterSetId`, `startedAt` (= that set's `endedAt`), `targetSeconds`, `adjustSeconds` (−600 to 1800 in 5 s steps), `pausedAt?`, `pausedMs`, `dismissedAt?`. Must be cleared on completion. |
 | `summary?` | calculated on completion (section 4); cleared while active |
 
