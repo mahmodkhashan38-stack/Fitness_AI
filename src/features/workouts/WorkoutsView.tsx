@@ -5,6 +5,7 @@ import { Alert, Button, Card, Dialog, EmptyState, Menu, Skeleton, Tabs, TabsCont
 import { APP_LOCALE } from '@/constants/locale'
 import { ROUTES, routineEditPath } from '@/constants/routes'
 import { conventionChanges } from '@/features/workouts/routine-draft'
+import HistoryList from '@/features/workouts/history/HistoryList'
 import { useActiveWorkout } from '@/features/workouts/session/active-workout-context'
 import { useRoutines } from '@/features/workouts/useRoutines'
 import { fetchRoutine, toRoutineFormError } from '@/services/api/workout-routines'
@@ -194,6 +195,13 @@ function WorkoutsView() {
         <div className="flex [&>*]:w-full sm:[&>*]:w-auto">{createButton}</div>
       </header>
 
+      {/* Messages from the editor and the history (FIT-42 delete) show on either tab. */}
+      {notice && (
+        <Alert variant={notice.variant} live onDismiss={() => setNotice(null)}>
+          {notice.text}
+        </Alert>
+      )}
+
       <Tabs value={tab} onValueChange={selectTab} variant="underline">
         <TabsList aria-label="Workouts">
           <TabsTrigger value="routines" icon={<ListChecks />}>
@@ -206,11 +214,6 @@ function WorkoutsView() {
 
         <TabsContent value="routines" className="pt-5">
           <div className="flex flex-col gap-4">
-            {notice && (
-              <Alert variant={notice.variant} live onDismiss={() => setNotice(null)}>
-                {notice.text}
-              </Alert>
-            )}
             {convention && (
               <Alert
                 variant="warning"
@@ -287,19 +290,8 @@ function WorkoutsView() {
         </TabsContent>
 
         <TabsContent value="history" className="pt-5">
-          <div className="rounded-card border border-dashed border-border-strong bg-surface">
-            <EmptyState
-              icon={<History />}
-              title="No completed workouts yet"
-              description="Your finished workouts will appear here, newest first."
-              headingLevel="h2"
-              action={
-                <Button variant="outline" onClick={() => selectTab('routines')}>
-                  Go to routines
-                </Button>
-              }
-            />
-          </div>
+          {/* Loaded when the tab is shown (FIT-42). */}
+          {tab === 'history' && <HistoryList />}
         </TabsContent>
       </Tabs>
 

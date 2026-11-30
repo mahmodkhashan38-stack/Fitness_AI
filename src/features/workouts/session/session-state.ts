@@ -382,3 +382,24 @@ export function newRecords(exercise: SessionExercise, summary: ExerciseSummary, 
     maxReps: beats(summary.maxReps, record?.maxReps),
   }
 }
+
+/**
+ * The rest before each set (FIT-42 detail): the time from the previous done set's end to this
+ * timed set's start when that previous set (in time) belongs to the same exercise — the server's
+ * rule for `restMs`. Sets without a measurable rest (first set, untimed, after another exercise)
+ * are left out.
+ */
+export function restBeforeSets(session: WorkoutSession): Map<string, number> {
+  const done = session.exercises
+    .flatMap((entry, index) => entry.sets.filter(isDone).map((set) => ({ index, setId: set.setId, start: time(set.startedAt), end: Date.parse(set.endedAt!) })))
+    .sort((a, b) => (a.start ?? a.end) - (b.start ?? b.end) || a.end - b.end)
+  const rests = new Map<string, number>()
+  let cursor = Date.parse(session.startedAt)
+  let previous: number | null = null
+  for (const entry of done) {
+    if (entry.start !== null && previous === entry.index) rests.set(entry.setId, Math.max(0, entry.start - cursor))
+    cursor = Math.max(cursor, entry.end)
+    previous = entry.index
+  }
+  return rests
+}

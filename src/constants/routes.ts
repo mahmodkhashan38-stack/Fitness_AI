@@ -10,6 +10,8 @@ export const ROUTES = {
   workoutEdit: '/workouts/:id/edit',
   /** The active workout (FIT-40). */
   workoutSession: '/workouts/session',
+  /** A completed workout (FIT-42). */
+  workoutHistoryDetail: '/workouts/history/:id',
   nutrition: '/nutrition',
   aiCoach: '/ai-coach',
   progress: '/progress',
@@ -26,3 +28,6 @@ export const routineEditPath = (id: string) => `/workouts/${encodeURIComponent(i
 export const DEV_ROUTES = {
   designSystem: '/design-system',
 } as const
+
+/** The Progress page with an exercise selected (FIT-43). */
+export const exerciseProgressPath = (exerciseKey: string) => `${ROUTES.progress}?exercise=${encodeURIComponent(exerciseKey)}`

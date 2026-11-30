@@ -10,6 +10,12 @@ const countFormat = new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 0
 export const formatKg = (value: number) => `${kgFormat.format(value)} kg`
 export const formatCount = (value: number) => countFormat.format(value)
 
+/**
+ * Training volume (weight × reps). A workout, week or exercise without any loaded set (bodyweight only) has no
+ * volume: shown as "—", never as "0 kg" (that would read as zero strength). Added-weight volume is shown as is.
+ */
+export const formatVolume = (volumeKg: number | null) => (volumeKg !== null && volumeKg > 0 ? formatKg(volumeKg) : '—')
+
 /** "60 kg × 8", "× 12" (no weight), "BW + 10 kg × 8" for bodyweight with added weight. */
 export function formatSetResult(weightKg: number | undefined, reps: number, loadType: LoadType): string {
   if (weightKg === undefined || (loadType === 'bodyweight' && weightKg === 0)) return loadType === 'bodyweight' ? `Bodyweight × ${reps}` : `${reps} reps`
@@ -59,3 +65,20 @@ export function parseReps(text: string): number | undefined | null {
 
 export const WEIGHT_ERROR = 'Use 0–1000 kg in steps of 0.25.'
 export const REPS_ERROR = 'Use whole reps from 0 to 100.'
+
+/** "Mon 24 Nov, 18:05" in the zone where the workout was done (so it reads as it happened). */
+export function formatDateTimeIn(iso: string, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(iso))
+  } catch {
+    return new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
+  }
+}
+
+/** A calendar date (`YYYY-MM-DD`) as "24 Nov" (or "24 Nov 2025" with the year). */
+export function formatLocalDate(date: string, withYear = false): string {
+  return new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+}
+
+/** "Total reps" note required wherever a workout's total reps are shown (FIT-31). */
+export const TOTAL_REPS_NOTE = 'Paired exercises count reps per arm; one-sided exercises count both sides.'

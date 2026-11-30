@@ -68,20 +68,87 @@ Before pushing or merging:
 - Pushing a branch and opening a pull request runs CI without deploying. Render only deploys `main`.
 - Check the Cloudflare dashboard's non-production branch build setting first: if preview builds are on, a branch push only creates a preview version, not a production deployment.
 
-## Real-stack checks (not automated)
+## Real-stack checks (FIT-45)
 
-The real-stack end-to-end checks used in the FIT-11 to FIT-16 QA reports are not in this repository. The stack is:
-- the production build served by `wrangler dev` (the real Worker: static assets plus the `/api` proxy with `PROXY_SECRET`)
-- the compiled API (`node dist/server.js`)
-- a local MongoDB replica set
+`npm run test:real-stack` runs the browser lifecycle of Workout Management against the real stack, with no API mocks
+(`playwright.real-stack.config.ts`, `e2e-real-stack/`):
+- the production frontend build served by `wrangler dev` (the real Worker: static assets plus the `/api` proxy with
+  its shared secret)
+- the compiled API (`node backend/dist/server.js`)
+- a throwaway single-node MongoDB replica set (mongodb-memory-server, from `backend/node_modules`)
 
-They are not added to CI until the scripts are brought into the repository. They would need a local `PROXY_SECRET` and a replica set, and none of their scripts are invented here.
+Global setup builds both sides, starts the three processes on local ports (API 3101, app 8788) and stops them after the
+run. Every value is local and generated per run: a random proxy secret, `localhost` origins, a database that is
+deleted afterwards. The API gets an explicit environment (no `.env` is read), the build has no API wake URL, and the
+test aborts and fails on any request to a host other than `localhost`, so production can't be reached.
 
-To run them by hand:
-1. Start MongoDB as a single-node replica set: `mongod --replSet rs0 --dbpath <dir>`, then `rs.initiate()` in `mongosh`. The API refuses to start without transaction support.
-2. Backend: in `backend/`, copy `.env.example` to `.env`. Use local values only: a local `MONGODB_URI`, a random `PROXY_SECRET` of at least 32 characters, and `CORS_ORIGIN` set to the `wrangler dev` origin. Then run `npm run build && npm start`.
-3. Frontend: `npm run build`, then `npx wrangler dev`. Put the same local `PROXY_SECRET` in `.dev.vars` (ignored by Git) and point the Worker at the local API.
-4. Run the browser checks against the `wrangler dev` URL. Never use production credentials, accounts or databases.
+The test registers a new account per browser project and covers registration and sign-in, a custom exercise, a
+routine created and edited, starting and resuming a workout (reload mid-rest), a timed set, an offline set synced
+later, finishing, history and details, records and weekly analytics, deleting a workout with recalculated records,
+and account deletion (checked in the database: no user, session, profile, custom exercise, routine or workout left).
+
+Requirements: a MongoDB binary (mongodb-memory-server downloads one on first use; set `MONGOMS_SYSTEM_BINARY` to use a
+local `mongod`), Chromium for Playwright, and the root and backend dependencies installed.
+
+**CI job (to add by hand, FIT-45):** the assistant's tools can't change workflow files, so the job is not in
+`.github/workflows/ci.yml` yet. Add it in its own pull request after release stage 7, so `npm run test:real-stack`
+exists on `main`:
+
+- **Placement:** at the end of `.github/workflows/ci.yml`, after the last step of the `e2e` job (its "Upload
+  traces and screenshots" step). Leave one blank line, then paste the block as is; it starts with two spaces (`  real-stack:`),
+  the same indentation as `frontend:`, `backend:` and `e2e:`. Change nothing else in the file.
+- **Isolation:** the job has no `secrets` and no `environment`. It inherits the workflow's `permissions: contents: read`.
+  It builds and serves everything on localhost, with a database created for the run and deleted afterwards. The proxy
+  secret is random for each run.
+- **Validation:**
+  1. Run `npx --yes actionlint .github/workflows/ci.yml` (or the actionlint binary); it should report nothing. Then run
+     `git diff .github/workflows/ci.yml`; it should add only this block. FIT-45 checked the complete file with
+     actionlint 1.7.12: no findings.
+  2. On the pull request: the new check `Real stack (Playwright, Worker, API, MongoDB)` runs next to the three
+     required ones and passes, with `2 passed` in its log.
+  3. Make it a required check in the "Protect main" ruleset only after it has passed on a few pull requests.
+
+```yaml
+  real-stack:
+    # FIT-45: the browser lifecycle against the real frontend build, Worker (wrangler dev), API and a
+    # throwaway MongoDB replica set. Local values only; no production access.
+    name: Real stack (Playwright, Worker, API, MongoDB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MONGOMS_DOWNLOAD_DIR: ${{ github.workspace }}/.cache/mongodb-binaries
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('backend/package-lock.json') }}
+      - run: npm ci
+      - run: npm ci
+        working-directory: backend
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:real-stack
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-stack-test-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+```
+
+The API allows 120 requests a minute per IP. Both browser projects run from 127.0.0.1, so the second waits for a fresh
+rate-limit window instead of failing on 429.
 
 ## npm install scripts (reviewed, nothing approved)
 

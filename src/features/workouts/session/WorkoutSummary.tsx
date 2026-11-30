@@ -2,7 +2,7 @@ import { CircleCheck, CloudOff, Trophy } from 'lucide-react'
 import { Badge, Card } from '@/components/ui'
 import { exerciseSummary, newRecords } from '@/features/workouts/session/session-state'
 import { formatDuration } from '@/features/workouts/session/timers'
-import { formatCount, formatKg } from '@/features/workouts/session/workout-format'
+import { formatCount, formatVolume } from '@/features/workouts/session/workout-format'
 import type { ExerciseContext, ExerciseSummary, SessionExercise, SessionSummary, WorkoutSession } from '@/types/workout-session'
 
 /** Totals of the workout: the server's summary once completed, else the same numbers worked out here. */
@@ -47,7 +47,7 @@ export function ExerciseStats({ summary }: { summary: ExerciseSummary }) {
   const stats = [
     ['Working sets', formatCount(summary.completedSets)],
     ['Total reps', formatCount(summary.totalReps)],
-    ['Volume', formatKg(summary.volumeKg)],
+    ['Volume', formatVolume(summary.volumeKg)],
     ['Set time', formatDuration(summary.activeSetMs)],
     ['Rest', formatDuration(summary.restMs)],
   ] as const
@@ -78,7 +78,7 @@ function WorkoutSummary({ session, context, pending, finishedAt }: WorkoutSummar
     ['Duration', formatDuration(total.durationMs)],
     ['Working sets', formatCount(total.completedSets)],
     ['Total reps', formatCount(total.totalReps)],
-    ['Volume', formatKg(total.volumeKg)],
+    ['Volume', formatVolume(total.volumeKg)],
   ] as const
   return (
     <div className="flex flex-col gap-5">

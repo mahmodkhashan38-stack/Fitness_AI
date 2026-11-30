@@ -15,7 +15,6 @@ import NotFoundPage from '@/pages/NotFoundPage'
 import NutritionPage from '@/pages/NutritionPage'
 import OnboardingPage from '@/pages/OnboardingPage'
 import ProfilePage from '@/pages/ProfilePage'
-import ProgressPage from '@/pages/ProgressPage'
 import RegisterPage from '@/pages/RegisterPage'
 import SettingsPage from '@/pages/SettingsPage'
 import type { AppRouteHandle } from '@/types/navigation'
@@ -104,6 +103,12 @@ export const routes: RouteObject[] = [
                 lazy: async () => ({ Component: (await import('@/pages/ActiveWorkoutPage')).default }),
               },
               {
+                path: ROUTES.workoutHistoryDetail,
+                handle: handle('Workout'),
+                HydrateFallback: RouteLoader,
+                lazy: async () => ({ Component: (await import('@/pages/WorkoutDetailPage')).default }),
+              },
+              {
                 path: ROUTES.workoutNew,
                 handle: handle('New routine'),
                 HydrateFallback: RouteLoader,
@@ -117,7 +122,13 @@ export const routes: RouteObject[] = [
               },
               { path: ROUTES.nutrition, element: <NutritionPage />, handle: handle(NAV_ITEMS.nutrition.label) },
               { path: ROUTES.aiCoach, element: <AiCoachPage />, handle: handle(NAV_ITEMS.aiCoach.label) },
-              { path: ROUTES.progress, element: <ProgressPage />, handle: handle(NAV_ITEMS.progress.label) },
+              {
+                path: ROUTES.progress,
+                handle: handle(NAV_ITEMS.progress.label),
+                HydrateFallback: RouteLoader,
+                // Charts and analytics load on demand (FIT-43, FIT-44).
+                lazy: async () => ({ Component: (await import('@/pages/ProgressPage')).default }),
+              },
               { path: ROUTES.profile, element: <ProfilePage />, handle: handle(NAV_ITEMS.profile.label) },
               { path: ROUTES.settings, element: <SettingsPage />, handle: handle(NAV_ITEMS.settings.label) },
               ...devRoutes,
