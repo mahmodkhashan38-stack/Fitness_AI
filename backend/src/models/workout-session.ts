@@ -14,7 +14,7 @@ import {
 import { summarizeSession, timelineProblems, type ExerciseSummary, type SessionSummary } from '../workouts/timeline.js'
 import {
   arrayLength,
-  checkRepRange,
+  plannedTargetProblem,
   exerciseListProblems,
   exerciseMetadataProblems,
   exerciseSnapshotFields,
@@ -238,7 +238,8 @@ workoutSessionSchema.pre('validate', function () {
   }
   this.exercises.forEach((exercise, e) =>
     exercise.sets.forEach((set, s) => {
-      if (set.planned && !checkRepRange(set.planned)) this.invalidate(`exercises.${e}.sets.${s}.planned.maxReps`, 'maxReps must not be below minReps')
+      const problem = set.planned ? plannedTargetProblem(set.planned) : null
+      if (problem) this.invalidate(`exercises.${e}.sets.${s}.planned.${problem.path}`, problem.message)
     }),
   )
   if (!(this.startedAt instanceof Date)) return

@@ -23,14 +23,17 @@ import {
   type SetType,
 } from './rules.js'
 
-export interface PlannedSetInput {
+/**
+ * A planned set in a request (FIT-49): exact `reps`, or, only during the expand phase, the
+ * pre-FIT-49 `minReps`/`maxReps` range. The range is accepted so that an unchanged older set can
+ * be sent back as it is and a cached previous app can still save; it is never converted.
+ */
+export type PlannedSetInput = {
   setId: string
   type: SetType
-  minReps: number
-  maxReps: number
   /** Absent = no target weight. */
   weightKg?: number
-}
+} & ({ reps: number; minReps?: never; maxReps?: never } | { reps?: never; minReps: number; maxReps: number })
 
 export interface RoutineItemInput {
   itemId: string
@@ -51,7 +54,7 @@ export interface RoutineReplacement extends RoutineInput {
 }
 
 const ITEM_KEYS = ['itemId', 'source', 'exerciseId', 'restSeconds', 'notes', 'sets'] as const
-const SET_KEYS = ['setId', 'type', 'minReps', 'maxReps', 'weightKg'] as const
+const SET_KEYS = ['setId', 'type', 'reps', 'minReps', 'maxReps', 'weightKg'] as const
 
 const MESSAGES = {
   name: `Enter a name of 1–${WORKOUT_LIMITS.nameMaxLength} characters.`,
@@ -67,6 +70,7 @@ const MESSAGES = {
   type: 'Choose a normal or warm-up set.',
   reps: `Reps must be a whole number from ${WORKOUT_LIMITS.plannedReps.min} to ${WORKOUT_LIMITS.plannedReps.max}.`,
   repRange: 'Maximum reps must not be below minimum reps.',
+  repsOrRange: 'Send either exact reps or a rep range, not both.',
   weightKg: `Weight must be ${WORKOUT_LIMITS.weightKg.min}–${WORKOUT_LIMITS.weightKg.max} kg in steps of ${WORKOUT_LIMITS.weightKg.step}.`,
   revision: 'Reload the routine and try again.',
 } as const
@@ -77,24 +81,25 @@ const isId = (value: unknown): value is string => typeof value === 'string' && I
 
 function readSet(value: unknown, path: string, fields: Record<string, string>, setIds: Set<string>): PlannedSetInput | undefined {
   const data = readObject(value, SET_KEYS, 'Each set')
-  const { setId, type, minReps, maxReps, weightKg } = data
+  const { setId, type, reps, minReps, maxReps, weightKg } = data
   if (!isId(setId)) fields[`${path}.setId`] = MESSAGES.id
   else if (setIds.has(setId)) fields[`${path}.setId`] = MESSAGES.idTwice
   else setIds.add(setId)
   if (typeof type !== 'string' || !(SET_TYPES as readonly string[]).includes(type)) fields[`${path}.type`] = MESSAGES.type
-  if (!isReps(minReps)) fields[`${path}.minReps`] = MESSAGES.reps
-  if (!isReps(maxReps)) fields[`${path}.maxReps`] = MESSAGES.reps
-  else if (isReps(minReps) && maxReps < minReps) fields[`${path}.maxReps`] = MESSAGES.repRange
+  const range = minReps !== undefined || maxReps !== undefined
+  if (reps !== undefined && range) fields[`${path}.reps`] = MESSAGES.repsOrRange
+  else if (!range) {
+    if (!isReps(reps)) fields[`${path}.reps`] = MESSAGES.reps
+  } else {
+    if (!isReps(minReps)) fields[`${path}.minReps`] = MESSAGES.reps
+    if (!isReps(maxReps)) fields[`${path}.maxReps`] = MESSAGES.reps
+    else if (isReps(minReps) && maxReps < minReps) fields[`${path}.maxReps`] = MESSAGES.repRange
+  }
   const hasWeight = weightKg !== undefined && weightKg !== null
   if (hasWeight && (typeof weightKg !== 'number' || !isValidWeightKg(weightKg))) fields[`${path}.weightKg`] = MESSAGES.weightKg
   if (Object.keys(fields).some((key) => key.startsWith(`${path}.`))) return undefined
-  return {
-    setId: setId as string,
-    type: type as SetType,
-    minReps: minReps as number,
-    maxReps: maxReps as number,
-    ...(hasWeight ? { weightKg: weightKg as number } : {}),
-  }
+  const base = { setId: setId as string, type: type as SetType, ...(hasWeight ? { weightKg: weightKg as number } : {}) }
+  return range ? { ...base, minReps: minReps as number, maxReps: maxReps as number } : { ...base, reps: reps as number }
 }
 
 function readItem(value: unknown, path: string, fields: Record<string, string>, itemIds: Set<string>, setIds: Set<string>): RoutineItemInput | undefined {
