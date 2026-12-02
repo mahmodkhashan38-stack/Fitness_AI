@@ -30,7 +30,7 @@ const ROUTINE = {
       loading: 'bilateral',
       restSeconds: 90,
       notes: 'Pause',
-      sets: [{ setId: 's-1', type: 'normal', minReps: 8, maxReps: 12, weightKg: 60 }, { setId: 's-2', type: 'warmup', minReps: 10, maxReps: 10 }],
+      sets: [{ setId: 's-1', type: 'normal', reps: 8, minReps: 8, maxReps: 8, weightKg: 60 }, { setId: 's-2', type: 'warmup', minReps: 10, maxReps: 12 }],
     },
   ],
   revision: 3,
@@ -40,7 +40,7 @@ const ROUTINE = {
 const SUMMARY = { id: ROUTINE.id, name: 'Push Day', exerciseCount: 1, revision: 3, updatedAt: ROUTINE.updatedAt }
 const INPUT = {
   name: 'Push Day',
-  exercises: [{ itemId: 'i-1', source: 'catalog' as const, exerciseId: 'chest.barbell-bench-press', restSeconds: 90, sets: [{ setId: 's-1', type: 'normal' as const, minReps: 8, maxReps: 12 }] }],
+  exercises: [{ itemId: 'i-1', source: 'catalog' as const, exerciseId: 'chest.barbell-bench-press', restSeconds: 90, sets: [{ setId: 's-1', type: 'normal' as const, reps: 8 }] }],
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
@@ -110,6 +110,9 @@ describe('workout routines API', () => {
     { ...ROUTINE, exercises: [{ ...ROUTINE.exercises[0], muscleGroup: 'glutes' }] },
     { ...ROUTINE, exercises: [{ ...ROUTINE.exercises[0], sets: [{ setId: 's', type: 'drop', minReps: 1, maxReps: 1 }] }] },
     { ...ROUTINE, exercises: [{ ...ROUTINE.exercises[0], sets: [{ setId: 's', type: 'normal', minReps: 1, maxReps: 1, weightKg: '60' }] }] },
+    { ...ROUTINE, exercises: [{ ...ROUTINE.exercises[0], sets: [{ setId: 's', type: 'normal', reps: '8', minReps: 8, maxReps: 8 }] }] },
+    { ...ROUTINE, exercises: [{ ...ROUTINE.exercises[0], sets: [{ setId: 's', type: 'normal', reps: 8.5, minReps: 8, maxReps: 8 }] }] },
+    { ...ROUTINE, exercises: [{ ...ROUTINE.exercises[0], sets: [{ setId: 's', type: 'normal', reps: 8 }] }] },
     { ...ROUTINE, lastPerformedAt: 5 },
   ])('rejects an unexpected payload: %j', (payload) => {
     expect(() => parseRoutine(payload)).toThrow(TypeError)

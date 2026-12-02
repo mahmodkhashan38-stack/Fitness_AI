@@ -30,6 +30,7 @@ function renderEditor(path: string) {
 const sheet = () => screen.getByRole('dialog', { name: 'Add exercises' })
 const item = (name: string) => screen.getByRole('article', { name: new RegExp(`${name}$`) })
 const lastCall = () => api.calls.at(-1)!
+const withoutIds = (sets: unknown) => (sets as Record<string, unknown>[]).map((set) => Object.fromEntries(Object.entries(set).filter(([key]) => key !== 'setId')))
 
 async function openSheet() {
   await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Add exercises' }).at(-1)!))
@@ -52,12 +53,24 @@ describe('routine editor (FIT-36, FIT-37, FIT-38)', () => {
 
     expect(item('Barbell Bench Press')).toBeTruthy()
     const pushUp = item('Push-up')
-    expect(within(pushUp).getAllByLabelText('Added kg')).toHaveLength(3)
+    expect(within(pushUp).getAllByLabelText('Added weight (kg)')).toHaveLength(1)
     const bench = item('Barbell Bench Press')
-    const [min, max, kg] = [within(bench).getAllByLabelText(/Min reps/)[0]!, within(bench).getAllByLabelText(/Max reps/)[0]!, within(bench).getAllByLabelText(/^kg/)[0]!]
-    expect([min.getAttribute('inputmode'), max.getAttribute('inputmode'), kg.getAttribute('inputmode')]).toEqual(['numeric', 'numeric', 'decimal'])
+    // FIT-49: one set to start, 10 reps and no weight; Min/Max reps are gone.
+    expect(within(bench).queryByLabelText(/Min reps|Max reps/)).toBeNull()
+    const [kg, reps] = [within(bench).getByLabelText('Weight (kg)') as HTMLInputElement, within(bench).getByLabelText('Reps') as HTMLInputElement]
+    expect([kg.value, reps.value]).toEqual(['', '10'])
+    expect([kg.getAttribute('inputmode'), reps.getAttribute('inputmode')]).toEqual(['decimal', 'numeric'])
     fireEvent.change(kg, { target: { value: '62,5' } })
-    fireEvent.change(within(bench).getAllByRole('combobox', { name: /Set 1 type/ })[0]!, { target: { value: 'warmup' } })
+    fireEvent.change(reps, { target: { value: '6' } })
+    fireEvent.change(within(bench).getByRole('combobox', { name: /Set 1 type/ }), { target: { value: 'warmup' } })
+    fireEvent.click(within(bench).getByRole('button', { name: 'Add set' }))
+    // The new set starts as a copy of the previous one.
+    expect(within(bench).getAllByLabelText('Weight (kg)').map((input) => (input as HTMLInputElement).value)).toEqual(['62.5', '62.5'])
+    expect(within(bench).getAllByLabelText('Reps').map((input) => (input as HTMLInputElement).value)).toEqual(['6', '6'])
+    fireEvent.change(within(bench).getByRole('combobox', { name: /Set 2 type/ }), { target: { value: 'normal' } })
+    fireEvent.change(within(bench).getAllByLabelText('Weight (kg)')[1]!, { target: { value: '80' } })
+    fireEvent.click(within(bench).getByRole('button', { name: 'Add set' }))
+    expect((within(bench).getAllByLabelText('Weight (kg)')[2] as HTMLInputElement).value).toBe('80')
     fireEvent.click(within(bench).getByRole('button', { name: /Remove set 3/ }))
     fireEvent.change(within(bench).getByLabelText('Rest between sets'), { target: { value: '150' } })
     fireEvent.change(within(bench).getByLabelText('Notes'), { target: { value: 'Pause on the chest' } })
@@ -74,10 +87,15 @@ describe('routine editor (FIT-36, FIT-37, FIT-38)', () => {
     ])
     expect(body.exercises[0]).toMatchObject({ source: 'catalog', exerciseId: 'chest.barbell-bench-press', restSeconds: 150, notes: 'Pause on the chest' })
     expect((body.exercises[0]!.sets as unknown[]).length).toBe(2)
-    expect((body.exercises[0]!.sets as Record<string, unknown>[])[0]).toMatchObject({ type: 'warmup', minReps: 8, maxReps: 12, weightKg: 62.5 })
-    const pushUpSets = body.exercises[1]!.sets as Record<string, unknown>[]
-    expect(pushUpSets).toHaveLength(4)
-    expect(pushUpSets.every((set) => !('weightKg' in set))).toBe(true)
+    expect(withoutIds(body.exercises[0]!.sets)).toEqual([
+      { type: 'warmup', reps: 6, weightKg: 62.5 },
+      { type: 'normal', reps: 6, weightKg: 80 },
+    ])
+    // Bodyweight: no weight, and the added set copies the 10 reps.
+    expect(withoutIds(body.exercises[1]!.sets)).toEqual([
+      { type: 'normal', reps: 10 },
+      { type: 'normal', reps: 10 },
+    ])
     expect(router.state.location.pathname).toBe('/workouts')
     expect(router.state.location.state).toEqual({ flash: 'Saved “Push Day”.' })
   })
@@ -97,11 +115,10 @@ describe('routine editor (FIT-36, FIT-37, FIT-38)', () => {
     fireEvent.click(within(dialog).getAllByRole('checkbox')[0]!)
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Add (1)' })))
     const squat = screen.getAllByRole('article')[0]!
-    fireEvent.change(within(squat).getAllByLabelText(/Min reps/)[0]!, { target: { value: '10' } })
-    fireEvent.change(within(squat).getAllByLabelText(/Max reps/)[0]!, { target: { value: '8' } })
-    fireEvent.change(within(squat).getAllByLabelText(/kg/)[1]!, { target: { value: '60.1' } })
+    fireEvent.change(within(squat).getByLabelText('Reps'), { target: { value: '0' } })
+    fireEvent.change(within(squat).getByLabelText(/kg/), { target: { value: '60.1' } })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save routine' })))
-    expect(within(squat).getByText('Must be at least the minimum reps.')).toBeTruthy()
+    expect(within(squat).getByText('Enter whole reps from 1 to 100.')).toBeTruthy()
     expect(within(squat).getByText(/steps of 0.25/)).toBeTruthy()
     expect(api.calls.filter((call) => call.method === 'POST')).toEqual([])
   })
@@ -133,7 +150,7 @@ describe('routine editor (FIT-36, FIT-37, FIT-38)', () => {
     expect(within(dialog).getByRole('tab', { name: 'Library' }).getAttribute('aria-selected')).toBe('true')
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Add (1)' })))
     expect(item('Landmine Press')).toBeTruthy()
-    expect(within(item('Landmine Press')).getAllByLabelText('kg per side')).toHaveLength(3)
+    expect(within(item('Landmine Press')).getAllByLabelText('Weight (kg per side)')).toHaveLength(1)
   })
 
   it('search and filters combine, and the user’s own exercises are searchable', async () => {
@@ -192,6 +209,49 @@ describe('routine editor (FIT-36, FIT-37, FIT-38)', () => {
     await act(async () => fireEvent.click(within(screen.getByRole('alertdialog', { name: 'This routine changed elsewhere' })).getByRole('button', { name: 'Overwrite with mine' })))
     expect(lastCall()).toMatchObject({ method: 'PUT', body: { revision: 5, name: 'Push Day B' } })
     expect(router.state.location.pathname).toBe('/workouts')
+  })
+
+  it('keeps sets planned as rep ranges before FIT-49 and converts only the set given exact reps', async () => {
+    const base = routine().exercises[0]!
+    const stored = routine({
+      exercises: [
+        {
+          ...base,
+          sets: [
+            { setId: 'legacy-1', type: 'warmup', minReps: 8, maxReps: 12, weightKg: 40 },
+            { setId: 'legacy-2', type: 'normal', minReps: 6, maxReps: 8, weightKg: 80 },
+            { setId: 'exact-1', type: 'normal', reps: 5, minReps: 5, maxReps: 5, weightKg: 90 },
+          ],
+        },
+      ],
+    })
+    api = installWorkoutApi({ routines: [stored] })
+    renderEditor(`/workouts/${stored.id}/edit`)
+    await screen.findByLabelText(/Routine name/)
+    const bench = item('Barbell Bench Press')
+    const reps = within(bench).getAllByLabelText('Reps') as HTMLInputElement[]
+    expect(reps.map((input) => [input.value, input.placeholder])).toEqual([
+      ['', '8–12'],
+      ['', '6–8'],
+      ['5', ''],
+    ])
+    expect(within(bench).getByText('Planned as 8–12 reps')).toBeTruthy()
+    expect(within(bench).getByText('Planned as 6–8 reps')).toBeTruthy()
+
+    // Adding after a legacy range uses the defaults; it does not invent exact reps from the range.
+    fireEvent.click(within(bench).getByRole('button', { name: /Remove set 3/ }))
+    fireEvent.click(within(bench).getByRole('button', { name: 'Add set' }))
+    expect((within(bench).getAllByLabelText('Reps')[2] as HTMLInputElement).value).toBe('10')
+    fireEvent.click(within(bench).getByRole('button', { name: /Remove set 3/ }))
+
+    fireEvent.change(within(bench).getAllByLabelText('Reps')[1]!, { target: { value: '7' } })
+    expect(within(bench).queryByText('Planned as 6–8 reps')).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })))
+    const sets = (lastCall().body as { exercises: { sets: unknown[] }[] }).exercises[0]!.sets
+    expect(sets).toEqual([
+      { setId: 'legacy-1', type: 'warmup', minReps: 8, maxReps: 12, weightKg: 40 },
+      { setId: 'legacy-2', type: 'normal', reps: 7, weightKg: 80 },
+    ])
   })
 
   it('a routine that no longer exists shows "Routine not found"', async () => {

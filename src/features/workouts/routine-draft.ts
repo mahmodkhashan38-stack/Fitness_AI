@@ -8,15 +8,20 @@
  */
 import { ROUTINE_LIMITS, type CatalogExercise, type Equipment, type ExerciseSource, type Loading, type LoadType, type MuscleGroup, type SetType } from '@/constants/exercise-catalog'
 import type { CustomExercise } from '@/types/custom-exercise'
-import type { RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
+import type { PlannedSetInput, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
 
 export interface SetDraft {
   setId: string
   type: SetType
-  minReps: string
-  maxReps: string
+  /** Exact target reps as typed (FIT-49). Empty on a set planned as a range before FIT-49. */
+  reps: string
   /** Empty: no target weight (e.g. a bodyweight exercise without added weight). */
   weightKg: string
+  /**
+   * A rep range planned before FIT-49. Kept and sent back unchanged while `reps` is empty; typing
+   * exact reps replaces it for this set only. Never converted automatically.
+   */
+  range?: { min: number; max: number }
 }
 
 export interface ItemDraft {
@@ -43,6 +48,7 @@ export interface RoutineDraft {
 
 export type DraftErrors = Record<string, string>
 
+export const DEFAULT_REPS = '10'
 export const DEFAULT_REST_SECONDS = 90
 export const WARMUP_REST_SECONDS = 60
 
@@ -55,16 +61,17 @@ export function defaultRest(sets: readonly Pick<SetDraft, 'type'>[]): number {
   return warmups > sets.length - warmups ? WARMUP_REST_SECONDS : DEFAULT_REST_SECONDS
 }
 
-export const newSet = (type: SetType = 'normal', from?: SetDraft): SetDraft => ({
-  setId: newId(),
-  type,
-  minReps: from?.minReps ?? '8',
-  maxReps: from?.maxReps ?? '12',
-  weightKg: from?.weightKg ?? '',
-})
+/**
+ * A new set (FIT-49): 10 reps and no weight, or, after a set with exact reps, a copy of that set's
+ * reps and weight (and type), so the next set starts where the last one ended.
+ */
+export function newSet(previous?: SetDraft): SetDraft {
+  if (previous && parseReps(previous.reps) !== null) return { setId: newId(), type: previous.type, reps: previous.reps, weightKg: previous.weightKg }
+  return { setId: newId(), type: previous?.type ?? 'normal', reps: DEFAULT_REPS, weightKg: '' }
+}
 
 function newItem(identity: Omit<ItemDraft, 'itemId' | 'restSeconds' | 'restTouched' | 'notes' | 'sets'>): ItemDraft {
-  const sets = [newSet(), newSet(), newSet()]
+  const sets = [newSet()]
   return { itemId: newId(), ...identity, restSeconds: defaultRest(sets), restTouched: false, notes: '', sets }
 }
 
@@ -112,9 +119,9 @@ export function draftFromRoutine(routine: WorkoutRoutine): RoutineDraft {
       sets: item.sets.map((set) => ({
         setId: set.setId,
         type: set.type,
-        minReps: String(set.minReps),
-        maxReps: String(set.maxReps),
+        reps: set.reps === undefined ? '' : String(set.reps),
         weightKg: set.weightKg === undefined ? '' : String(set.weightKg),
+        ...(set.reps === undefined ? { range: { min: set.minReps, max: set.maxReps } } : {}),
       })),
     })),
   }
@@ -141,7 +148,6 @@ export const MESSAGES = {
   totalSets: `A routine can have at most ${L.setsPerWorkout} sets in total.`,
   sets: `Each exercise needs 1–${L.setsPerExercise} sets.`,
   reps: `Enter whole reps from ${L.plannedReps.min} to ${L.plannedReps.max}.`,
-  repRange: 'Must be at least the minimum reps.',
   weightKg: `Enter ${L.weightKg.min}–${L.weightKg.max} kg in steps of ${L.weightKg.step}, or leave empty.`,
   restSeconds: `Rest must be ${L.restSeconds.min / 60}–${L.restSeconds.max / 60} minutes.`,
   notes: `Notes can be at most ${L.notesMaxLength} characters.`,
@@ -176,11 +182,9 @@ export function validateDraft(draft: RoutineDraft): DraftErrors {
     if (item.sets.length < 1 || item.sets.length > L.setsPerExercise) errors[`${path}.sets`] = MESSAGES.sets
     item.sets.forEach((set, s) => {
       const setPath = `${path}.sets.${s}`
-      const minReps = parseReps(set.minReps)
-      const maxReps = parseReps(set.maxReps)
-      if (minReps === null) errors[`${setPath}.minReps`] = MESSAGES.reps
-      if (maxReps === null) errors[`${setPath}.maxReps`] = MESSAGES.reps
-      else if (minReps !== null && maxReps < minReps) errors[`${setPath}.maxReps`] = MESSAGES.repRange
+      // A pre-FIT-49 range with no exact reps typed is kept as it is; otherwise exact reps are required.
+      const keepsRange = set.range !== undefined && set.reps.trim() === ''
+      if (!keepsRange && parseReps(set.reps) === null) errors[`${setPath}.reps`] = MESSAGES.reps
       if (parseWeight(set.weightKg) === null) errors[`${setPath}.weightKg`] = MESSAGES.weightKg
     })
   })
@@ -197,15 +201,10 @@ export function toRoutineInput(draft: RoutineDraft): RoutineInput {
       exerciseId: item.exerciseId,
       restSeconds: item.restSeconds,
       ...(item.notes.trim() ? { notes: item.notes } : {}),
-      sets: item.sets.map((set) => {
+      sets: item.sets.map((set): PlannedSetInput => {
         const weightKg = parseWeight(set.weightKg)
-        return {
-          setId: set.setId,
-          type: set.type,
-          minReps: parseReps(set.minReps)!,
-          maxReps: parseReps(set.maxReps)!,
-          ...(typeof weightKg === 'number' ? { weightKg } : {}),
-        }
+        const base = { setId: set.setId, type: set.type, ...(typeof weightKg === 'number' ? { weightKg } : {}) }
+        return set.range && set.reps.trim() === '' ? { ...base, minReps: set.range.min, maxReps: set.range.max } : { ...base, reps: parseReps(set.reps)! }
       }),
     })),
   }
@@ -220,7 +219,12 @@ export function draftKey(draft: RoutineDraft): string {
       exerciseId: item.exerciseId,
       restSeconds: item.restSeconds,
       notes: item.notes.trim() ? item.notes : '',
-      sets: item.sets.map((set) => [set.setId, set.type, parseNumber(set.minReps) ?? set.minReps, parseNumber(set.maxReps) ?? set.maxReps, parseNumber(set.weightKg) ?? set.weightKg.trim()]),
+      sets: item.sets.map((set) => [
+        set.setId,
+        set.type,
+        set.range && set.reps.trim() === '' ? `${set.range.min}-${set.range.max}` : (parseNumber(set.reps) ?? set.reps),
+        parseNumber(set.weightKg) ?? set.weightKg.trim(),
+      ]),
     })),
   })
 }

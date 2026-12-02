@@ -24,10 +24,11 @@ const invalid = (): never => {
 
 function parseSet(value: unknown): PlannedSet {
   if (!isRecord(value)) return invalid()
-  const { setId, type, minReps, maxReps, weightKg } = value
+  const { setId, type, reps, minReps, maxReps, weightKg } = value
   if (typeof setId !== 'string' || !isOneOf(SET_TYPES, type) || !isCount(minReps) || !isCount(maxReps)) return invalid()
+  if (reps !== undefined && !isCount(reps)) return invalid()
   if (weightKg !== undefined && (typeof weightKg !== 'number' || !Number.isFinite(weightKg))) return invalid()
-  return { setId, type, minReps, maxReps, ...(weightKg !== undefined ? { weightKg } : {}) }
+  return { setId, type, ...(reps !== undefined ? { reps } : {}), minReps, maxReps, ...(weightKg !== undefined ? { weightKg } : {}) }
 }
 
 function parseExercise(value: unknown): RoutineExercise {

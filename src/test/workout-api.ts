@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import type { CustomExercise } from '@/types/custom-exercise'
-import type { WorkoutRoutine } from '@/types/workout-routine'
+import type { PlannedSet, PlannedSetInput, WorkoutRoutine } from '@/types/workout-routine'
 
 /**
  * A small stateful stand-in for the routines and custom exercises API (by method and URL) for
@@ -28,7 +28,7 @@ export const routine = (overrides: Partial<WorkoutRoutine> = {}): WorkoutRoutine
       loadType: 'external',
       loading: 'bilateral',
       restSeconds: 120,
-      sets: [{ setId: 'set-1', type: 'normal', minReps: 6, maxReps: 8, weightKg: 80 }],
+      sets: [{ setId: 'set-1', type: 'normal', reps: 8, minReps: 8, maxReps: 8, weightKg: 80 }],
     },
   ],
   revision: 0,
@@ -58,8 +58,10 @@ export function installWorkoutApi(initial: { routines?: WorkoutRoutine[]; custom
         return json({ routines: api.routines.map((entry) => ({ id: entry.id, name: entry.name, exerciseCount: entry.exercises.length, revision: entry.revision, updatedAt: entry.updatedAt, ...(entry.lastPerformedAt ? { lastPerformedAt: entry.lastPerformedAt } : {}) })) })
       }
       if (url === base && method === 'POST') {
-        const input = body as { name: string; exercises: { itemId: string; exerciseId: string; source: 'catalog' | 'custom'; restSeconds: number; sets: WorkoutRoutine['exercises'][number]['sets'] }[] }
-        const created = routine({ id: `66600000000000000000000${next++}`, name: input.name, exercises: input.exercises.map((item) => ({ ...routine().exercises[0]!, ...item })) })
+        const input = body as { name: string; exercises: { itemId: string; exerciseId: string; source: 'catalog' | 'custom'; restSeconds: number; sets: PlannedSetInput[] }[] }
+        // Exact reps are mirrored into the range, as the API does during the FIT-49 expand phase.
+        const sets = (list: PlannedSetInput[]): PlannedSet[] => list.map((set) => ('reps' in set ? { ...set, minReps: set.reps, maxReps: set.reps } : set))
+        const created = routine({ id: `66600000000000000000000${next++}`, name: input.name, exercises: input.exercises.map((item) => ({ ...routine().exercises[0]!, ...item, sets: sets(item.sets) })) })
         api.routines.unshift(created)
         return json(created, 201)
       }
