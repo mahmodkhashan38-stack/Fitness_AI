@@ -17,6 +17,7 @@ import { requestId } from './middleware/request-id.js'
 import { createAuthRouter } from './routes/auth.js'
 import { createCustomExercisesRouter } from './routes/custom-exercises.js'
 import { createWorkoutRoutinesRouter } from './routes/workout-routines.js'
+import { createWorkoutSessionsRouter } from './routes/workout-sessions.js'
 import { createFitnessProfileRouter } from './routes/fitness-profile.js'
 import { createHealthRouter } from './routes/health.js'
 import { createProfileImagesRouter, PROFILE_IMAGE_UPLOAD_ROUTE } from './routes/profile-images.js'
@@ -34,6 +35,8 @@ export interface AppDependencies {
   logger: Logger
   /** Per-IP request limit for /api (default DEFAULT_RATE_LIMIT). */
   rateLimit?: RateLimitOptions
+  /** Workout session writes per signed-in user (default DEFAULT_SESSION_WRITE_LIMIT). */
+  sessionWriteLimit?: RateLimitOptions
   /** Registration and login limits (default DEFAULT_AUTH_RATE_LIMITS). */
   authRateLimits?: AuthRateLimits
   /** Profile image storage (Cloudinary in production). Without it the image routes answer 503. */
@@ -52,6 +55,7 @@ export function createApp({
   logger,
   rateLimit = DEFAULT_RATE_LIMIT,
   authRateLimits = DEFAULT_AUTH_RATE_LIMITS,
+  sessionWriteLimit,
   imageStore,
   uploadGate,
 }: AppDependencies): Express {
@@ -106,6 +110,7 @@ export function createApp({
   app.use('/api', createWeightEntriesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
   app.use('/api', createCustomExercisesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
   app.use('/api', createWorkoutRoutinesRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus }))
+  app.use('/api', createWorkoutSessionsRouter({ secureCookies: config.secureCookies ?? false, getDatabaseStatus, writeLimit: sessionWriteLimit }))
   app.use(
     '/api',
     createProfileImagesRouter({

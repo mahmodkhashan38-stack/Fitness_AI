@@ -132,7 +132,7 @@ export function toPublicRoutine(routine: StoredRoutine): PublicRoutine {
 const limitReached = () =>
   new HttpError(409, 'ROUTINE_LIMIT', `You can have at most ${WORKOUT_LIMITS.routinesPerUser} routines. Delete one to add another.`)
 
-/** Friendly messages for the model's FIT-31 rules; anything else gets a generic one (Mongoose messages may echo values). */
+/** Friendly messages for the model's FIT-31 rules (shared with the session service); anything else gets a generic one (Mongoose messages may echo values). */
 function modelMessage(message: string): string {
   if (message.includes('cannot change once recorded')) return 'This item already holds another exercise. Add it as a new item.'
   if (message.includes('is not in the exercise catalog') || message.includes("must be the catalog's")) return 'Choose an exercise from the catalog.'
@@ -143,7 +143,7 @@ function modelMessage(message: string): string {
  * A model validation error (defence in depth: the request validation and identity building run
  * first) is 400 VALIDATION_FAILED. Anything else, e.g. a GuardedWriteError, is a server bug (500).
  */
-async function mapWriteErrors<T>(work: () => Promise<T>): Promise<T> {
+export async function mapWriteErrors<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work()
   } catch (error) {
@@ -154,7 +154,7 @@ async function mapWriteErrors<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-const identityOf = (snapshot: ExerciseSnapshot): ExerciseIdentity => ({
+export const identityOf = (snapshot: ExerciseSnapshot): ExerciseIdentity => ({
   source: snapshot.source,
   exerciseId: snapshot.exerciseId,
   name: snapshot.name,
@@ -165,7 +165,7 @@ const identityOf = (snapshot: ExerciseSnapshot): ExerciseIdentity => ({
 })
 
 /** The user's own custom exercises among `ids`, by id (one query). */
-async function ownCustomExercises(userId: Types.ObjectId, ids: string[], session: ClientSession): Promise<Map<string, ExerciseIdentity>> {
+export async function ownCustomExercises(userId: Types.ObjectId, ids: string[], session: ClientSession): Promise<Map<string, ExerciseIdentity>> {
   if (ids.length === 0) return new Map()
   const exercises = await CustomExerciseModel.find({ _id: { $in: [...new Set(ids)] }, userId }).session(session)
   return new Map(exercises.map((exercise) => [exercise._id.toString(), customExerciseIdentity(exercise)]))
