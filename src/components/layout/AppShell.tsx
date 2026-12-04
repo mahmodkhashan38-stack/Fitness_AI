@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Outlet, ScrollRestoration } from 'react-router'
 import AppHeader from '@/components/layout/AppHeader'
 import BottomNavigation from '@/components/layout/BottomNavigation'
@@ -10,7 +11,12 @@ import { useDocumentTitle, usePageTitle } from '@/hooks/usePageTitle'
  * < 768px: header + fixed bottom navigation.
  * 768–1023px: icon rail + header.  ≥ 1024px: full sidebar + header.
  */
-function AppShell() {
+export interface AppShellProps {
+  /** Shown above every page, e.g. the "Workout in progress" banner (FIT-40); provided by the router. */
+  notice?: ReactNode
+}
+
+function AppShell({ notice }: AppShellProps) {
   const title = usePageTitle()
   useDocumentTitle(title)
 
@@ -33,6 +39,7 @@ function AppShell() {
           className="mx-auto w-full max-w-page flex-1 px-[max(1rem,env(safe-area-inset-left))] pt-6 pb-[calc(var(--spacing-bottom-nav)+env(safe-area-inset-bottom)+2rem)] outline-none sm:px-6 md:px-6 md:pt-8 md:pb-12 lg:px-8"
         >
           <RouteContentBoundary>
+            {notice}
             <Outlet />
           </RouteContentBoundary>
         </main>

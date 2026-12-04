@@ -12,6 +12,7 @@ import { toAuthFormError } from '@/services/api/auth'
 import { getErrorFeedback } from '@/services/api/error-feedback'
 import type { PasswordChangeField, PasswordChangeValues, SessionInfo } from '@/types/account-security'
 import { validatePasswordChange } from '@/utils/password'
+import { isSignOutCancelled } from '@/utils/sign-out-guard'
 
 const formatTime = (iso: string) => {
   const date = new Date(iso)
@@ -386,8 +387,9 @@ function LogoutEverywhere() {
                 await logoutEverywhere()
                 navigate(ROUTES.login, { replace: true })
               } catch (caught) {
-                setError(getErrorFeedback(caught)?.message ?? 'Couldn’t log out everywhere. Please try again.')
                 setBusy(false)
+                if (isSignOutCancelled(caught)) return
+                setError(getErrorFeedback(caught)?.message ?? 'Couldn’t log out everywhere. Please try again.')
               }
             }}
           >

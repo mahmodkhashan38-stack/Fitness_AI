@@ -4,6 +4,7 @@ import ErrorFallback from '@/components/feedback/ErrorFallback'
 import LoadingState from '@/components/feedback/LoadingState'
 import { LONG_OUTAGE_MS } from '@/constants/auth'
 import { ROUTES } from '@/constants/routes'
+import OfflineWorkoutAccess from '@/features/workouts/session/OfflineWorkoutAccess'
 import { useAuth, type SessionUnavailability } from '@/hooks/useAuth'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { safeRedirectPath } from '@/utils/safe-redirect'
@@ -108,19 +109,22 @@ function SessionUnavailable() {
 
   return (
     <main id="main-content" className="mx-auto w-full max-w-page px-4 sm:px-6">
-      <ErrorFallback
-        variant="page"
-        title={title}
-        description={description}
-        status={status}
-        retryLabel="Try again"
-        onRetry={retry}
-        retrying={checking}
-        retryingLabel="Checking…"
-        retryDisabled={waitingForRateLimit}
-        focusOnMount
-        headingLevel="h1"
-      />
+      {/* FIT-40: a workout in progress can be continued offline even though the session can't be checked. */}
+      <OfflineWorkoutAccess>
+        <ErrorFallback
+          variant="page"
+          title={title}
+          description={description}
+          status={status}
+          retryLabel="Try again"
+          onRetry={retry}
+          retrying={checking}
+          retryingLabel="Checking…"
+          retryDisabled={waitingForRateLimit}
+          focusOnMount
+          headingLevel="h1"
+        />
+      </OfflineWorkoutAccess>
     </main>
   )
 }

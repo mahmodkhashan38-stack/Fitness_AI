@@ -42,7 +42,10 @@ export interface AuthContextValue {
   completeOnboarding: (profile: FitnessProfileInput & WeighedOn) => Promise<void>
   /** Changes the display name and updates the signed-in user everywhere. Throws ApiError (map with toAuthFormError). */
   updateName: (name: string) => Promise<AuthUser>
-  /** Ends the server-side session. Throws ApiError if the server can't be reached. */
+  /**
+   * Ends the server-side session. Throws ApiError if the server can't be reached, and
+   * SignOutCancelledError when the user chose to stay signed in (unsaved workout, FIT-40).
+   */
   logout: () => Promise<void>
   /** Ends every session of the account, this one included (FIT-16), then behaves like logout. */
   logoutEverywhere: () => Promise<void>
