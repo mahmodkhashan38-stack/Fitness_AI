@@ -125,7 +125,7 @@ describe('personal records (FIT-31)', () => {
       { exerciseKey: key, loadType: 'external', loading: 'paired', summary: null },
     ])
     expect([...records.values()]).toEqual([
-      { recordKey: `${key}#external/paired`, exerciseKey: key, loadType: 'external', loading: 'paired', maxWeightKg: 17.5, bestE1rmKg: 21, maxReps: 10 },
+      { recordKey: `${key}#external/paired`, exerciseKey: key, loadType: 'external', loading: 'paired', maxWeightKg: 17.5, bestE1rmKg: 21, maxReps: 10, maxVolumeKg: 300, maxTotalReps: 10 },
     ])
   })
 

@@ -239,9 +239,9 @@ export async function exerciseContext(userId: Types.ObjectId, keys: readonly str
       { $sort: { startedAt: -1, _id: -1, position: 1 } },
       { $group: { _id: '$exercises.exerciseKey', sessionId: { $first: '$_id' }, startedAt: { $first: '$startedAt' }, exercise: { $first: '$exercises' } } },
     ]),
-    WorkoutSessionModel.aggregate<{ exerciseKey: string; loadType: LoadType; loading: Loading; summary: Pick<ExerciseSummary, 'maxWeightKg' | 'bestE1rmKg' | 'maxReps'> }>([
+    WorkoutSessionModel.aggregate<{ exerciseKey: string; loadType: LoadType; loading: Loading; summary: Pick<ExerciseSummary, 'maxWeightKg' | 'bestE1rmKg' | 'maxReps' | 'volumeKg' | 'totalReps'> }>([
       match,
-      { $project: { exercises: { exerciseKey: 1, loadType: 1, loading: 1, summary: { maxWeightKg: 1, bestE1rmKg: 1, maxReps: 1 } } } },
+      { $project: { exercises: { exerciseKey: 1, loadType: 1, loading: 1, summary: { maxWeightKg: 1, bestE1rmKg: 1, maxReps: 1, volumeKg: 1, totalReps: 1 } } } },
       { $unwind: '$exercises' },
       onlyKeys,
       {
@@ -250,9 +250,19 @@ export async function exerciseContext(userId: Types.ObjectId, keys: readonly str
           maxWeightKg: { $max: '$exercises.summary.maxWeightKg' },
           bestE1rmKg: { $max: '$exercises.summary.bestE1rmKg' },
           maxReps: { $max: '$exercises.summary.maxReps' },
+          volumeKg: { $max: '$exercises.summary.volumeKg' },
+          totalReps: { $max: '$exercises.summary.totalReps' },
         },
       },
-      { $project: { _id: 0, exerciseKey: '$_id.key', loadType: '$_id.loadType', loading: '$_id.loading', summary: { maxWeightKg: '$maxWeightKg', bestE1rmKg: '$bestE1rmKg', maxReps: '$maxReps' } } },
+      {
+        $project: {
+          _id: 0,
+          exerciseKey: '$_id.key',
+          loadType: '$_id.loadType',
+          loading: '$_id.loading',
+          summary: { maxWeightKg: '$maxWeightKg', bestE1rmKg: '$bestE1rmKg', maxReps: '$maxReps', volumeKg: '$volumeKg', totalReps: '$totalReps' },
+        },
+      },
     ]),
   ])
   const byKey = new Map(latest.map((entry) => [entry._id, entry]))

@@ -3,6 +3,8 @@ import type { DatabaseStatus } from '../database/connection.js'
 import { authenticated, requireAuth, requireDatabase } from '../middleware/auth.js'
 import { createUserRateLimiter, DEFAULT_SESSION_WRITE_LIMIT, type RateLimitOptions } from '../middleware/rate-limit.js'
 import { autosaveSession, completeSession, discardSession, exerciseContext, getActiveSession, getSession, startSession } from '../services/session-service.js'
+import { deleteCompletedSession, listHistory, parseHistoryQuery } from '../services/workout-history-service.js'
+import { validationError } from '../utils/validation.js'
 import { parseAutosave, parseComplete, parseExerciseKeys, parseStart, readSessionId } from '../workouts/session-validation.js'
 
 export interface WorkoutSessionsRouterOptions {
@@ -28,6 +30,11 @@ export function createWorkoutSessionsRouter({ secureCookies, getDatabaseStatus, 
   router.post(path, async (req, res) => {
     const { created, response } = await startSession(authenticated(res).userId, parseStart(req.body))
     res.status(created ? 201 : 200).json(response)
+  })
+
+  // History (FIT-42): completed workouts, newest first, a page at a time.
+  router.get(path, async (req, res) => {
+    res.json(await listHistory(authenticated(res).userId, parseHistoryQuery(req.query as Record<string, unknown>)))
   })
 
   router.get(`${path}/active`, async (_req, res) => {
@@ -57,8 +64,17 @@ export function createWorkoutSessionsRouter({ secureCookies, getDatabaseStatus, 
     res.json(await completeSession(authenticated(res).userId, id, parseComplete(req.body)))
   })
 
+  /*
+   * Without a query: discards the active workout (FIT-39; a finished one is 409 SESSION_COMPLETED,
+   * so a discard pressed on one device never deletes a workout finished on another).
+   * `?status=completed`: deletes a workout from the history (FIT-42; an active one is 409).
+   */
   router.delete(`${path}/:id`, async (req, res) => {
-    await discardSession(authenticated(res).userId, readSessionId(req.params.id))
+    const id = readSessionId(req.params.id)
+    const { status } = req.query
+    if (status === 'completed') await deleteCompletedSession(authenticated(res).userId, id)
+    else if (status === undefined) await discardSession(authenticated(res).userId, id)
+    else throw validationError({ status: 'Use status=completed to delete a finished workout.' })
     res.status(204).end()
   })
 
