@@ -1,10 +1,8 @@
-import PlaceholderPage from '@/components/ui/PlaceholderPage'
-import { NAV_ITEMS } from '@/constants/navigation'
+import ProgressView from '@/features/workouts/progress/ProgressView'
 
-const page = NAV_ITEMS.progress
-
+/** /progress (FIT-43, FIT-44). Loaded on demand (see app/router.tsx). */
 function ProgressPage() {
-  return <PlaceholderPage title={page.label} description={page.description} icon={page.icon} />
+  return <ProgressView />
 }
 
 export default ProgressPage

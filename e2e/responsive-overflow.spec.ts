@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ACCOUNTS, LONG_EMAIL, LONG_NAME, mockApi, type MockAccount } from './support/mock-api'
+import { ACCOUNTS, completedWorkout, LONG_EMAIL, LONG_NAME, mockApi, sampleRoutine, type MockAccount } from './support/mock-api'
 
 /**
  * Horizontal-overflow regression tests: no page or state may be wider than the viewport.
@@ -56,6 +56,14 @@ async function registerUntil(page: Page, step: 'body' | 'goals' | 'review') {
 
 const { standard, longDetails, legacy, onboarding, history, withImages } = ACCOUNTS
 
+/** FIT-42–44: completed workouts of a routine with a long name (several weeks, so charts have data). */
+const longRoutine = sampleRoutine(LONG_NAME, 4)
+const withWorkouts: MockAccount = {
+  ...standard,
+  routines: [longRoutine],
+  completedSessions: [0, 4, 9, 16, 30].map((days, index) => completedWorkout(longRoutine, new Date(Date.now() - days * 86_400_000 - 3_600_000).toISOString(), 5 - index)),
+}
+
 const SCENARIOS: Scenario[] = [
   // Public pages
   { name: 'login', account: null, path: '/login', ready: (page) => heading(page, 'Log in') },
@@ -83,6 +91,28 @@ const SCENARIOS: Scenario[] = [
     ready: async (page) => {
       await page.getByRole('button', { name: /Account menu for/ }).click()
       await expect(page.getByText(LONG_EMAIL).first()).toBeVisible()
+    },
+  },
+
+  // History and progress (FIT-42–44)
+  { name: 'workouts: history with a long name', account: withWorkouts, path: '/workouts?tab=history', ready: (page) => expect(page.getByRole('article', { name: LONG_NAME }).first()).toBeVisible() },
+  {
+    name: 'workout details',
+    account: withWorkouts,
+    path: '/workouts?tab=history',
+    ready: async (page) => {
+      await page.getByRole('article', { name: LONG_NAME }).first().getByRole('link').click()
+      await heading(page, LONG_NAME)
+    },
+  },
+  {
+    name: 'progress with data and the data tables open',
+    account: withWorkouts,
+    path: '/progress?range=all&exercise=catalog%3Achest.barbell-bench-press',
+    ready: async (page) => {
+      await expect(page.getByText('Recent workouts')).toBeVisible()
+      for (const toggle of await page.getByText('Show data').all()) await toggle.click()
+      await page.getByText(/^All personal records/).click()
     },
   },
 

@@ -162,9 +162,10 @@ describe('Workouts page (FIT-35)', () => {
 
   it('keeps the selected tab in the URL; History shows its empty state', async () => {
     api = installWorkoutApi({ routines: [routine()] })
+    api.override = (method, url) => (method === 'GET' && url.startsWith('/api/users/me/workout-sessions?') ? Response.json({ sessions: [], nextCursor: null }) : undefined)
     const router = renderAt('/workouts?tab=history')
     expect(screen.getByRole('tab', { name: 'History' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('heading', { name: 'No completed workouts yet' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'No completed workouts yet' })).toBeTruthy()
     await act(async () => fireEvent.click(screen.getByRole('tab', { name: 'Routines' })))
     expect(router.state.location.search).toBe('')
     expect(await screen.findByRole('article', { name: 'Push Day' })).toBeTruthy()

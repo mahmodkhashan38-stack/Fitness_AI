@@ -8,6 +8,7 @@ import { getCatalogExercise } from '@/constants/exercise-catalog'
 import type { CustomExercise } from '@/types/custom-exercise'
 import type { PlannedSet, RoutineExercise, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
 import type { AutosaveInput, ExerciseContext, SessionExercise, WorkoutSession } from '@/types/workout-session'
+import { currentWeekIn, exerciseSeries, exerciseWeekRows, historyItem, rangeWeeks, recordList, summarize, weeklyRows } from './mock-analytics'
 
 /**
  * A stand-in for the API, so browser tests need no backend. Payloads use the app's own types, so
@@ -171,6 +172,23 @@ export function startedSession(routine: WorkoutRoutine, startedAt: string): Work
     createdAt: startedAt,
     updatedAt: startedAt,
   }
+}
+
+/** A finished workout of `routine` (every planned set done, timed, `extraKg` heavier), with its summary. */
+export function completedWorkout(routine: WorkoutRoutine, startedAt: string, extraKg = 0): WorkoutSession {
+  const start = Date.parse(startedAt)
+  let clock = start
+  const session = startedSession(routine, startedAt)
+  const exercises = session.exercises.map((exercise) => ({
+    ...exercise,
+    sets: exercise.sets.map((set) => {
+      const begin = (clock += 90_000)
+      const end = (clock += 40_000)
+      const weight = set.planned?.weightKg
+      return { ...set, ...(weight !== undefined ? { weightKg: weight + extraKg } : {}), reps: set.planned?.reps ?? 10, startedAt: new Date(begin).toISOString(), endedAt: new Date(end).toISOString() }
+    }),
+  }))
+  return summarize({ ...session, status: 'completed', exercises, finishedAt: new Date(clock + 60_000).toISOString(), revision: 5, updatedAt: new Date(clock + 60_000).toISOString() })
 }
 
 /** Previous performance and records from completed workouts (simplified: records from the done sets). */
@@ -377,9 +395,33 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
     }
     // ---- Workout sessions (FIT-39). serverNow follows the page's clock, so mocked clocks stay in step. ----
     const sessionsPath = '/api/users/me/workout-sessions'
-    if (url.pathname.startsWith(sessionsPath) && account) {
+    const analytics = /^\/api\/users\/me\/(personal-records|workout-analytics\/weekly|exercise-progress\/([^/]+)(\/weekly)?)$/.exec(url.pathname)
+    if ((url.pathname.startsWith(sessionsPath) || analytics) && account) {
       const pageClock = 'evaluate' in page ? await page.evaluate(() => Date.now()).catch(() => Date.now()) : Date.now()
       const serverNow = new Date(pageClock).toISOString()
+      // ---- History (FIT-42), records and progress (FIT-43), weekly analytics (FIT-44) ----
+      const completedList = (account.completedSessions ?? []).map((entry) => (entry.summary ? entry : summarize(entry)))
+      if (call === `GET ${sessionsPath}` && url.searchParams.get('status') === 'completed') {
+        const ordered = [...completedList].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+        const limit = Number(url.searchParams.get('limit') ?? 20)
+        const offset = Number(url.searchParams.get('before') ?? 0)
+        const slice = ordered.slice(offset, offset + limit)
+        return json(route, 200, { sessions: slice.map(historyItem), nextCursor: offset + limit < ordered.length ? String(offset + limit) : null })
+      }
+      if (analytics && request.method() === 'GET') {
+        const currentWeek = currentWeekIn(url.searchParams.get('timeZone') ?? 'UTC', pageClock)
+        const range = url.searchParams.get('range') ?? '12'
+        const weeks = rangeWeeks(range, currentWeek, completedList)
+        if (analytics[1] === 'personal-records') return json(route, 200, { records: recordList(completedList) })
+        if (analytics[1] === 'workout-analytics/weekly') return json(route, 200, { range, currentWeek, firstWeek: weeks[0], weeks: weeklyRows(completedList, weeks, currentWeek) })
+        const key = decodeURIComponent(analytics[2]!)
+        const series = exerciseSeries(completedList, key)
+        if (analytics[3]) {
+          return json(route, 200, { exerciseKey: key, name: series[0]?.name ?? null, range, currentWeek, firstWeek: weeks[0], series: series.map(({ recordKey, loadType, loading, records, ...entry }) => ({ recordKey, loadType, loading, records, weeks: exerciseWeekRows({ recordKey, loadType, loading, records, ...entry }, weeks, currentWeek) })) })
+        }
+        const context = contextFor(account, [key])[0]!
+        return json(route, 200, { exerciseKey: key, name: series[0]?.name ?? null, series: series.map(({ name: _name, points, ...entry }) => (void _name, { ...entry, totalPoints: points.length, points: points.slice(-20) })), previous: context.previous })
+      }
       const respond = (status: number, session: WorkoutSession) => json(route, status, { session, context: contextFor(account!, session.exercises.map((exercise) => exercise.exerciseKey)), serverNow })
       const active = account.activeSession ?? null
       if (call === `POST ${sessionsPath}`) {
@@ -402,6 +444,11 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
         if (!found) return json(route, 404, { error: { code: 'SESSION_NOT_FOUND', message: 'x' } })
         if (method === 'GET') return respond(200, found)
         if (method !== 'GET') api.writes.push({ call, body })
+        if (method === 'DELETE' && url.searchParams.get('status') === 'completed') {
+          if (found.status !== 'completed') return json(route, 409, { error: { code: 'SESSION_ACTIVE', message: 'x' } })
+          account = { ...account, completedSessions: (account.completedSessions ?? []).filter((entry) => entry.id !== id) }
+          return route.fulfill({ status: 204 })
+        }
         if (found.status === 'completed') {
           if (complete) return respond(200, found)
           return json(route, 409, { error: { code: 'SESSION_COMPLETED', message: 'x', current: found } })
@@ -419,7 +466,7 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
         }
         const { restTimer: _timer, ...rest } = found
         void _timer
-        const done: WorkoutSession = { ...rest, status: 'completed', finishedAt: (body as { finishedAt: string }).finishedAt, revision: found.revision + 1, updatedAt: serverNow }
+        const done: WorkoutSession = summarize({ ...rest, status: 'completed', finishedAt: (body as { finishedAt: string }).finishedAt, revision: found.revision + 1, updatedAt: serverNow })
         account = {
           ...account,
           activeSession: null,
@@ -519,6 +566,11 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
       if ((body as { password?: string }).password !== (account.password ?? CURRENT_PASSWORD)) {
         return json(route, 400, { error: { code: 'VALIDATION_FAILED', message: 'x', fields: { password: 'Your password is incorrect.' } } })
       }
+      account = null
+      return route.fulfill({ status: 204 })
+    }
+    if (call === 'POST /api/auth/logout' && account) {
+      api.writes.push({ call, body })
       account = null
       return route.fulfill({ status: 204 })
     }

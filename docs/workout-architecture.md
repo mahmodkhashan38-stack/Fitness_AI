@@ -385,6 +385,75 @@ the background.
   the frontend back first (or with the backend) so no new workouts start; workouts already stored on the server stay
   in the database (the previous release ignores the collection's new documents).
 
+## 7b. History, progress and weekly analytics (FIT-42–44)
+
+### API (all `GET` unless noted; every query includes `userId`; read-only except the delete)
+
+| Endpoint | Behaviour |
+|---|---|
+| `GET /workout-sessions?status=completed&limit=&before=` | Completed workouts, newest first by local date, start and id (`history_by_local_date` index), `limit` 1–50 (default 20). `{ sessions: [{ id, routineId, routineName, startedAt, finishedAt, timeZone, localStartDate, exerciseCount, summary }], nextCursor }`. The cursor is opaque (base64url of the last row's sort key); an invalid one is `400`. Only the listed fields are read (projection). |
+| `DELETE /workout-sessions/:id?status=completed` | Deletes a finished workout (`204`); an active one `409 SESSION_ACTIVE`; missing or another user's `404`. In a `lockAccountForWrite` transaction it also recalculates the routine's `lastPerformedAt` from the latest remaining completed workout (or removes it). `DELETE` without the query is unchanged: it only discards the active workout (old clients can't delete history by accident). |
+| `GET /exercise-progress/:exerciseKey?limit=` | `{ exerciseKey, name, series, previous }`: one series per `recordKey` (exercise + load type + loading, never joined), each with its records over the whole history, `totalPoints`, and its newest points (default 20, at most 200; oldest first) with the record flags they set. `previous` is the same as the session context. |
+| `GET /exercise-progress/:exerciseKey/weekly?range=&timeZone=` | Per series, one row per week of the range: `null` for a week without the exercise (a gap, never 0). |
+| `GET /personal-records` | Records of every exercise and convention, latest first. |
+| `GET /workout-analytics/weekly?range=4\|8\|12\|all&timeZone=` | One row per week: workouts, total and average duration (`null` without workouts), working and warm-up sets, total reps, volume, set, rest, transition and unattributed time, untimed sets; the current week has `partial: true`. |
+
+- **Weeks** run Monday–Sunday on each workout's own `localStartDate` (the date where it was done), so DST and later
+  travel never move a workout. `timeZone` (IANA, validated) only decides which week is "now". `all` starts at the
+  week of the first workout and is never truncated.
+- **Numbers:** from the stored summaries (section 4), so warm-ups are excluded and the loading factors apply. Counts
+  are true zeros; anything without data is `null`. The first workout of a series sets no record flags (nothing to
+  beat). Bodyweight without added load has no weight, volume or 1RM record. A new convention starts a new series.
+- **Deletion consistency:** records, progress and analytics are computed on read from the remaining workouts, so a
+  delete is reflected at once; the only stored derived value (`lastPerformedAt`) is recalculated in the same
+  transaction. Snapshots (names, conventions) are never rewritten when an exercise or routine is renamed or deleted.
+- **Cost:** history pages are an indexed range read; progress and records are one aggregation over the user's
+  completed workouts (`completed_by_exercise` index), which stays small per user (hundreds of workouts).
+
+### Screens
+
+- **Workouts → History** (`HistoryList`): cards with name, date and time where the workout was done, duration,
+  exercises, sets, total reps and volume; "Show older workouts" loads the next page; loading, empty and error states.
+- **Workout details** (`/workouts/history/:id`, lazy): totals with unattributed time apart; every set's actual
+  weight × reps, warm-up and Corrected marks, set time or "Untimed", rest before the set (`restBeforeSets`, the
+  server's rule); notes; a link to the exercise's progress; delete with confirmation, then back to History with a
+  message.
+- **Progress** (`/progress`, lazy): period 4/8/12 weeks or All time and the exercise are kept in the URL. This week
+  "so far" against all of last week; a weekly bar chart (dashed bar: current week) with a data table; per exercise the
+  records (estimated 1RM labelled as an estimate), a weekly trend (gaps for missing weeks, rings for new records), the
+  last time's sets and recent workouts; the list of all records. Charts are SVG (`TrendChart`, the `WeightChart`
+  pattern): `role="img"` with a text description and a "Show data" table, no chart library.
+
+### Sign-out with an unsaved workout (FIT-39–41 stabilisation)
+
+`AuthProvider` asks the guards in `utils/sign-out-guard.ts` before signing out (the app layer can't import the
+workout feature). With changes, a finish or a discard not yet confirmed, `ActiveWorkoutProvider` asks: **Stay signed
+in**, **Discard and sign out**, or **Save and sign out** (`syncNow`, at most 15 s; it answers at once when offline,
+on a conflict or an error, and the dialog then explains and keeps the choice open). A cancelled sign-out throws
+`SignOutCancelledError`, which the callers ignore.
+
+### Compatibility and release
+
+- All endpoints are additive; `DELETE` without a query keeps its meaning. Records gained `maxVolumeKg` and
+  `maxTotalReps`; older clients ignore them.
+- Release the backend first and verify `GET /workout-sessions?status=completed` and `/workout-analytics/weekly`
+  answer `200`, then the frontend. A frontend released first shows the History and Progress error states (with Retry)
+  until the backend is there; nothing is lost. Rolling back: frontend first, then backend.
+
+## 7c. Release readiness (FIT-45)
+
+- **Exercise progress payload:** `GET /exercise-progress/:key?limit=` returns each series' newest points (default 20,
+  1–200) with `totalPoints`; records and record flags are still computed over the whole history. Measured on a 4-year
+  history (1,040 workouts of one exercise): 340 KB before, 7 KB after. The weekly endpoint carries long-range trends.
+- **Volume display:** a workout, week or exercise without loaded sets shows volume as "—", never "0 kg"
+  (`formatVolume`); added-weight volume on bodyweight exercises is shown as is. The API still returns `0`.
+- **Tailwind sources (FIT-26):** `src/styles/index.css` scans only `src/` and `index.html` (`source(none)` plus `@source`),
+  so backend, docs, e2e and worker changes never change the frontend build. The only CSS removed were `lowercase`,
+  `resize`, `transform`, `transition` and five `@property` rules, generated from words in backend and docs files
+  and used nowhere in the app.
+- **Security, performance and release:** see `docs/workout-release-qa-report.md` (audit matrix, measurements, release
+  order, production verification and rollback for every unpublished milestone).
+
 ## 8. Requirements recorded for later tasks
 
 | Task | Requirement |
@@ -398,7 +467,7 @@ the background.
 | WM-4 (FIT-33), WM-5 (FIT-34), WM-10 (FIT-39) | Creates run in a transaction with `lockAccountForWrite`; per-user counts (200 / 50) checked inside it; writes conditional on `revision`; duplicate-key errors mapped to 409 (`ACTIVE_SESSION_EXISTS`, start key → return the existing session). |
 | WM-11 (FIT-40) | Done (section 7a): offline completion drafts and unsent changes stay on the device until the server confirms them; keepalive only below 64 KiB. |
 | WM-16 (FIT-44) | "All time" covers the whole history: never truncate silently. If a range ever has to be limited, the label must say so ("since <date>"). |
-| WM-15 (FIT-45) | Tailwind scans `backend/`, so this backend change alters the frontend CSS and bundle hash (see FIT-26); the release must account for it. |
+| WM-15 (FIT-45) | Done (FIT-26, section 7c): Tailwind scans only `src/` and `index.html`, so a backend-only release leaves the frontend build byte-identical. |
 
 ## 9. Exercise catalog (FIT-31, WM-2)
 

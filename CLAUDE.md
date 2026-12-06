@@ -36,6 +36,8 @@ These rules are permanent. They apply to every session in this repository.
 - `main` is PR-only: the "Protect main" ruleset requires the three CI checks (frontend, backend, end-to-end), up-to-date branches and a pull request; force pushes and deletion are blocked.
 - Merged, awaiting production verification: FIT-35–38 (Workouts page, routine editor, Add Exercise sheet, planned sets).
 - Local, not pushed (GitHub access suspended): FIT-49 (`fit-49-backend-expand`, then `fit-49-frontend`; release in two steps) and the FIT-39–41 milestone (workout sessions API, active workout, timers) on `fit-39-41-workout-sessions`, based on FIT-49.
+- Local, not pushed: the FIT-42–44 milestone (history, progress and records, weekly analytics; sign-out guard for unsaved workouts) on `fit-42-44-history-analytics`, based on `fit-39-41-workout-sessions`.
+- Local, not pushed: FIT-45 (release readiness: FIT-26 Tailwind sources, real-stack browser tests, security and performance review) on `fit-45-release-readiness`, based on `fit-42-44-history-analytics`. Release plan: `docs/workout-release-qa-report.md`; step-by-step procedure: `docs/workout-release-procedure.md`. Follow-up: FIT-50 (FIT-49 contract phase).
 - Follow-ups: FIT-47 (Node.js and npm install-script policy, due 31 Mar 2027), FIT-48 (intermittent Windows Design System tests, Low).
 - Node.js standardisation and npm install-script approvals are tracked in FIT-47. Until then, don't change `.node-version`, `engines`, Render configuration, script approvals, dependencies or npm security settings.
 - Merging into `main` auto-deploys (Render for `backend/**`, Cloudflare Workers Builds for the app). Check `docs/ci.md` before any push or merge.
