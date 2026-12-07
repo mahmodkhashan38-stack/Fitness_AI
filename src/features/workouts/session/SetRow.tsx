@@ -1,4 +1,4 @@
-import { Check, Minus, MoreVertical, Pencil, Plus, Repeat, Timer, Trash2 } from 'lucide-react'
+import { Check, Clock, Minus, MoreVertical, Pencil, Plus, Repeat, Timer, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Badge, IconButton, Input, Menu } from '@/components/ui'
 import { formatDuration, setElapsedMs, setState } from '@/features/workouts/session/timers'
@@ -17,6 +17,8 @@ export interface SetRowProps {
   repsMissing: boolean
   onValues: (values: { weightKg?: number | null; reps?: number | null }) => void
   onEdit: () => void
+  /** Correct a done set's start and finish (FIT-52). */
+  onCorrectTime: () => void
   onToggleType: () => void
   onRemove: () => void
 }
@@ -24,7 +26,7 @@ export interface SetRowProps {
 const toText = (value: number | undefined) => (value === undefined ? '' : String(value))
 
 /** A number field with − and + for one-handed use (44 px targets). */
-function StepperField({ label, value, inputMode, step, min, max, error, onText, onStep, field }: {
+export function StepperField({ label, value, inputMode, step, min, max, error, onText, onStep, field }: {
   label: string
   value: string
   inputMode: 'decimal' | 'numeric'
@@ -61,7 +63,7 @@ function StepperField({ label, value, inputMode, step, min, max, error, onText, 
 }
 
 /** One set of the active workout (FIT-40): done, running, next (with its fields) or still to come. */
-function SetRow({ exercise, set, index, current, now, repsMissing, onValues, onEdit, onToggleType, onRemove }: SetRowProps) {
+function SetRow({ exercise, set, index, current, now, repsMissing, onValues, onEdit, onCorrectTime, onToggleType, onRemove }: SetRowProps) {
   const state = setState(set)
   const labelId = useId()
   const [weightText, setWeightText] = useState(() => toText(set.weightKg))
@@ -99,8 +101,14 @@ function SetRow({ exercise, set, index, current, now, repsMissing, onValues, onE
   const target = formatTarget(set.planned)
   const elapsed = setElapsedMs(set, now)
   const menuItems = [
-    ...(state === 'done' ? [{ id: 'edit', label: 'Correct weight or reps', icon: <Pencil />, onSelect: onEdit }] : []),
-    ...(state === 'idle' ? [{ id: 'type', label: set.type === 'warmup' ? 'Make a working set' : 'Make a warm-up set', icon: <Repeat />, onSelect: onToggleType }] : []),
+    ...(state === 'done'
+      ? [
+          { id: 'edit', label: 'Correct weight or reps', icon: <Pencil />, onSelect: onEdit },
+          { id: 'time', label: 'Correct time', icon: <Clock />, onSelect: onCorrectTime },
+        ]
+      : []),
+    // A done set's type is a correction too (FIT-52); a running set keeps its type.
+    ...(state !== 'running' ? [{ id: 'type', label: set.type === 'warmup' ? 'Make a working set' : 'Make a warm-up set', icon: <Repeat />, onSelect: onToggleType }] : []),
     { id: 'remove', label: 'Remove set', icon: <Trash2 />, destructive: true, onSelect: onRemove },
   ]
 

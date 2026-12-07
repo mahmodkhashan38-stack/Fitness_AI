@@ -133,10 +133,31 @@ export function editSetValues(session: WorkoutSession, e: number, s: number, val
   })
 }
 
+/** Working or warm-up. For a done set it is a correction (FIT-52): records and working sets follow its new type. A running set keeps its type. */
 export function setSetType(session: WorkoutSession, e: number, s: number, type: SetType): WorkoutSession {
   const set = session.exercises[e]?.sets[s]
-  if (!set || isDone(set) || set.type === type) return session
-  return updateSet(session, e, s, (current) => ({ ...current, type }))
+  if (!set || isRunning(set) || set.type === type) return session
+  return updateSet(session, e, s, (current) => ({ ...current, type, ...(isDone(current) ? { corrected: true } : {}) }))
+}
+
+/**
+ * Corrects a done set's times (FIT-52): `startedAt` null makes it untimed (end only). The caller
+ * checks the times first (set-times.ts `setTimesProblem`); the server marks the set corrected too.
+ * The rest countdown that follows the set starts at its corrected end (rest begins when the set
+ * ends); one already skipped or ended is dropped, as recorded rest comes from set times, never
+ * from the countdown.
+ */
+export function correctSetTimes(session: WorkoutSession, e: number, s: number, times: { startedAt: string | null; endedAt: string }): WorkoutSession {
+  const set = session.exercises[e]?.sets[s]
+  if (!set || !isDone(set)) return session
+  if (set.endedAt === times.endedAt && (set.startedAt ?? null) === times.startedAt) return session
+  const corrected = updateSet(session, e, s, (current) => {
+    const next: SessionSet = { ...withoutValue(current, 'startedAt'), endedAt: times.endedAt, corrected: true }
+    return times.startedAt === null ? next : { ...next, startedAt: times.startedAt }
+  })
+  const timer = session.restTimer
+  if (!timer || timer.afterSetId !== set.setId || timer.startedAt === times.endedAt) return corrected
+  return timer.dismissedAt !== undefined ? withoutValue(corrected, 'restTimer') : { ...corrected, restTimer: { ...timer, startedAt: times.endedAt } }
 }
 
 export const canAddSet = (session: WorkoutSession, e: number) =>
