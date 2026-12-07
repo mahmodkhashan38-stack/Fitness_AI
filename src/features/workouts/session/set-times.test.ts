@@ -84,6 +84,9 @@ describe('checking corrected set times (same rules as the server)', () => {
     expect(setTimesProblem(s, 1, 0, ms(22), ms(83), { from: ms(0), to: ms(120) })).toBe('A set can be at most 60 minutes.')
     expect(setTimesProblem(s, 0, 0, ms(-1), ms(2), window)).toBe('Use a time during the workout.')
     expect(setTimesProblem(s, 0, 0, ms(1), ms(61), window)).toBe('Use a time during the workout.')
+    // Outside the workout is reported first, not as a long set or an end before the start.
+    expect(setTimesProblem(s, 0, 0, ms(1), ms(-60), window)).toBe('Use a time during the workout.')
+    expect(setTimesProblem(s, 1, 0, ms(-30), ms(40), window)).toBe('Use a time during the workout.')
   })
 
   it('refuses overlaps: timed with timed, an untimed end inside a timed set, a timed set around an untimed end', () => {

@@ -112,10 +112,11 @@ export function setTimesProblem(session: WorkoutSession, e: number, s: number, s
   const set = session.exercises[e]?.sets[s]
   const timer = session.restTimer
   if (set && timer && timer.afterSetId === set.setId && timer.dismissedAt === undefined && timer.pausedAt !== undefined) return 'Resume or skip the rest after this set first.'
+  // Outside the workout first: a time on the wrong side of it would otherwise read as a long set.
+  const earliest = Math.floor(window.from / 1000) * 1000
+  if ((start !== null && start < earliest) || end < earliest || end > window.to) return 'Use a time during the workout.'
   if (start !== null && end < start) return 'The set can’t finish before it started.'
   if (start !== null && end - start > SET_MAX_DURATION_MS) return 'A set can be at most 60 minutes.'
-  const earliest = Math.floor(window.from / 1000) * 1000
-  if ((start ?? end) < earliest || end > window.to) return 'Use a time during the workout.'
 
   const others: { start: number; end: number | null; timed: boolean }[] = []
   session.exercises.forEach((exercise, other) =>
