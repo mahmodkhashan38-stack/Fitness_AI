@@ -1,8 +1,9 @@
-import { ArrowLeft, Clock, LineChart, Trash2 } from 'lucide-react'
+import { ArrowLeft, Clock, LineChart, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Alert, Badge, Button, Card, Dialog, EmptyState, Skeleton } from '@/components/ui'
 import { exerciseProgressPath, ROUTES } from '@/constants/routes'
+import { historyEditPath } from '@/features/workouts/history/history-paths'
 import { loggingConvention } from '@/constants/muscles'
 import { restBeforeSets } from '@/features/workouts/session/session-state'
 import { formatDuration, setElapsedMs } from '@/features/workouts/session/timers'
@@ -54,6 +55,12 @@ function Totals({ session }: { session: WorkoutSession }) {
 function WorkoutDetailView() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  // "Workout updated…" from the editor (FIT-52), shown once.
+  const [notice, setNotice] = useState<string | null>(() => {
+    const flash = (location.state as { flash?: unknown } | null)?.flash
+    return typeof flash === 'string' ? flash : null
+  })
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [confirming, setConfirming] = useState(false)
@@ -71,6 +78,10 @@ function WorkoutDetailView() {
     )
     return () => controller.abort()
   }, [id, attempt])
+
+  useEffect(() => {
+    if ((location.state as { flash?: unknown } | null)?.flash !== undefined) navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+  }, [location, navigate])
 
   const remove = async () => {
     setDeleting(true)
@@ -141,10 +152,21 @@ function WorkoutDetailView() {
             <time dateTime={session.startedAt}>{formatDateTimeIn(session.startedAt, session.timeZone)}</time>
           </p>
         </div>
-        <Button variant="outline" leftIcon={<Trash2 />} onClick={() => setConfirming(true)}>
-          Delete
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" leftIcon={<Pencil />} onClick={() => navigate(historyEditPath(id))}>
+            Edit workout
+          </Button>
+          <Button variant="outline" leftIcon={<Trash2 />} onClick={() => setConfirming(true)}>
+            Delete
+          </Button>
+        </div>
       </header>
+
+      {notice && (
+        <Alert variant="success" live onDismiss={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      )}
 
       <Totals session={session} />
 

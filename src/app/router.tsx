@@ -109,6 +109,12 @@ export const routes: RouteObject[] = [
                 lazy: async () => ({ Component: (await import('@/pages/WorkoutDetailPage')).default }),
               },
               {
+                path: ROUTES.workoutHistoryEdit,
+                handle: handle('Edit workout'),
+                HydrateFallback: RouteLoader,
+                lazy: async () => ({ Component: (await import('@/pages/WorkoutEditPage')).default }),
+              },
+              {
                 path: ROUTES.workoutNew,
                 handle: handle('New routine'),
                 HydrateFallback: RouteLoader,
