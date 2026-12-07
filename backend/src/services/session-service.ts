@@ -10,7 +10,7 @@ import { catalogExerciseIdentity, type ExerciseIdentity } from '../workouts/exer
 import { personalRecords, type PersonalRecords } from '../workouts/records.js'
 import { routineNotFound } from '../workouts/routine-validation.js'
 import { exerciseKey, WORKOUT_LIMITS, type Equipment, type ExerciseSource, type Loading, type LoadType, type MuscleGroup, type SessionStatus, type SetType } from '../workouts/rules.js'
-import { sessionNotFound, type AutosaveInput, type CompleteInput, type SessionItemInput, type StartInput } from '../workouts/session-validation.js'
+import { sessionNotFound, type AutosaveInput, type CompletedEditInput, type CompleteInput, type SessionItemInput, type StartInput } from '../workouts/session-validation.js'
 import { timelineProblems, type ExerciseSummary, type SessionSummary } from '../workouts/timeline.js'
 import { lockAccountForWrite } from './account-write-guard.js'
 import { identityOf, mapWriteErrors, ownCustomExercises } from './routine-service.js'
@@ -28,8 +28,12 @@ import { identityOf, mapWriteErrors, ownCustomExercises } from './routine-servic
  *   already created.
  * - The workout never changes its routine's exercises. Completing it only records the routine's
  *   `lastPerformedAt` (a metadata field, without touching its revision or `updatedAt`).
- * - Exercise metadata and planned targets are server-built; recorded set times can't be rewritten,
- *   and changing a recorded set's weight or reps marks it `corrected`.
+ * - Exercise metadata and planned targets are server-built. Changing a recorded set (weight, reps,
+ *   set type or times) marks it `corrected`; the timeline rules still apply to corrected times
+ *   (FIT-52). A running set's start can't be moved.
+ * - A finished workout is changed only through `editCompletedSession` (FIT-52, `?status=completed`):
+ *   its start, finish, status, time zone and routine never change, and the schema recalculates its
+ *   summaries, so history, records, progress and analytics (all read from them) follow.
  */
 
 const EMPTY_WORKOUT_NAME = 'Workout'
@@ -413,8 +417,12 @@ export async function getSession(userId: Types.ObjectId, id: string, now = new D
 const sameTime = (a: Date | null | undefined, b: Date | null | undefined) => (a instanceof Date ? a.getTime() : null) === (b instanceof Date ? b.getTime() : null)
 const same = (a: number | null | undefined, b: number | null | undefined) => (a ?? null) === (b ?? null)
 
-/** The stored exercises for an autosave (FIT-31 identity rules, server-kept planned targets). */
-async function buildSessionExercises(userId: Types.ObjectId, items: SessionItemInput[], doc: WorkoutSession, session: ClientSession): Promise<NewExercise[]> {
+/**
+ * The stored exercises for an autosave or a finished-workout edit (FIT-31 identity rules,
+ * server-kept planned targets). A recorded set whose weight, reps, type or times change is marked
+ * `corrected`; in a finished workout, a set recorded by the edit (added afterwards) is too.
+ */
+async function buildSessionExercises(userId: Types.ObjectId, items: SessionItemInput[], doc: WorkoutSession, session: ClientSession, mode: 'active' | 'completed' = 'active'): Promise<NewExercise[]> {
   const stored = new Map(doc.exercises.map((exercise) => [exercise.itemId, exercise as ExerciseSnapshot]))
   const storedSets = new Map(doc.exercises.flatMap((exercise) => exercise.sets.map((set) => [set.setId, set] as const)))
   const custom = await ownCustomExercises(
@@ -442,15 +450,19 @@ async function buildSessionExercises(userId: Types.ObjectId, items: SessionItemI
     const sets = item.sets.map((set, s): SessionSet => {
       const path = `exercises.${e}.sets.${s}`
       const previous = storedSets.get(set.setId)
-      if (previous?.endedAt instanceof Date) {
-        // A recorded set's times are history: they can't be rewritten (weight and reps can be corrected).
-        if (!sameTime(set.endedAt, previous.endedAt) || !sameTime(set.startedAt, previous.startedAt)) fields[path] = 'A finished set’s times can’t be changed.'
-      } else if (previous?.startedAt instanceof Date && set.startedAt !== null && !sameTime(set.startedAt, previous.startedAt)) {
+      const recorded = previous?.endedAt instanceof Date
+      if (!recorded && previous?.startedAt instanceof Date && set.startedAt !== null && !sameTime(set.startedAt, previous.startedAt)) {
         // A running set may be finished or cancelled (start cleared), not moved.
         fields[`${path}.startedAt`] = 'A running set’s start can’t be changed.'
       }
-      const recorded = previous?.endedAt instanceof Date
-      const corrected = previous?.corrected === true || (recorded && (!same(set.weightKg, previous.weightKg) || !same(set.reps, previous.reps)))
+      // A recorded set may be corrected (FIT-52): its values, type and times; the timeline rules
+      // (inside the workout, no overlap, at most 60 minutes) are checked on the whole workout.
+      const changed =
+        recorded &&
+        (!same(set.weightKg, previous.weightKg) || !same(set.reps, previous.reps) || set.type !== previous.type || !sameTime(set.startedAt, previous.startedAt) || !sameTime(set.endedAt, previous.endedAt))
+      // A set first recorded while editing a finished workout was added afterwards.
+      const addedAfterwards = mode === 'completed' && !recorded && set.endedAt !== null
+      const corrected = previous?.corrected === true || changed || addedAfterwards
       return {
         setId: set.setId,
         type: set.type,
@@ -479,7 +491,11 @@ async function buildSessionExercises(userId: Types.ObjectId, items: SessionItemI
 
 /** Same JSON as the response, so "nothing changed" means exactly what the client would see. */
 const contentKey = (exercises: readonly SessionExercise[], restTimer: RestTimer | null | undefined) =>
-  JSON.stringify({ exercises: exercises.map(toPublicExercise), restTimer: restTimer ? toPublicRestTimer(restTimer) : null })
+  JSON.stringify({
+    // Summaries are calculated by the server (finished workouts), never part of what was sent.
+    exercises: exercises.map((exercise) => Object.fromEntries(Object.entries(toPublicExercise(exercise)).filter(([key]) => key !== 'summary'))),
+    restTimer: restTimer ? toPublicRestTimer(restTimer) : null,
+  })
 
 export interface AutosaveResult {
   revision: number
@@ -510,6 +526,41 @@ export async function autosaveSession(userId: Types.ObjectId, id: string, input:
       return result(doc.revision, doc.updatedAt)
     }),
   )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Editing a finished workout (FIT-52)
+
+const notCompleted = (session: WorkoutSession) =>
+  new HttpError(409, 'SESSION_NOT_COMPLETED', 'This workout isn’t finished yet. Change it in the workout itself.', { current: toPublicSession(session) })
+
+/**
+ * Corrects a finished workout's exercises and sets (`revision` is the one the changes were made
+ * to). The start, finish, status, time zone and routine never change, nor does the routine's
+ * "last performed" date. The schema recalculates the summaries on save, so the history, records,
+ * exercise progress, previous performance and weekly analytics (all read from the stored
+ * summaries) reflect the correction at once. Nothing changes when the edit changes nothing.
+ */
+export async function editCompletedSession(userId: Types.ObjectId, id: string, input: CompletedEditInput, now = new Date()): Promise<SessionResponse> {
+  const doc = await mapWriteErrors(() =>
+    mongoose.connection.transaction(async (session) => {
+      await lockAccountForWrite(userId, session)
+      const doc = await WorkoutSessionModel.findOne({ _id: id, userId }).session(session)
+      if (!doc) throw sessionNotFound()
+      if (doc.status !== 'completed') throw notCompleted(doc)
+      if (doc.revision !== input.revision) throw conflict(doc)
+
+      const exercises = await buildSessionExercises(userId, input.exercises, doc, session, 'completed')
+      assertTimeline({ status: 'completed', startedAt: doc.startedAt, finishedAt: doc.finishedAt, exercises, restTimer: null }, now)
+      if (contentKey(exercises as SessionExercise[], null) === contentKey(doc.exercises, null)) return doc
+
+      doc.set('exercises', exercises)
+      doc.revision += 1
+      await doc.save({ session })
+      return doc
+    }),
+  )
+  return respond(userId, doc, now)
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -398,22 +398,28 @@ describe('autosave', () => {
     expect(lost.body.error.current?.revision).toBe(1)
   })
 
-  it('marks a changed recorded set as corrected and refuses rewriting its times; a running set can be cancelled', async () => {
+  it('marks a corrected recorded set (values, type or times, FIT-52); a running set can be cancelled but not moved', async () => {
     const alex = await registered()
     const sessionId = await oldSession(await userIdOf())
     let session = await read(alex, sessionId)
     const save = async (change: (exercises: Record<string, unknown>[]) => void) => alex.put<ErrorBody & { revision: number }>(`${PATH}/${sessionId}`, asAutosave(session, change))
     expect((await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { weightKg: 60, reps: 8, startedAt: at(1).toISOString(), endedAt: at(2).toISOString() }))).status).toBe(200)
     session = await read(alex, sessionId)
+    // Recording a set during the workout is not a correction.
+    expect(session.exercises[0]!.sets[0]!.corrected).toBe(false)
 
-    const moved = await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { endedAt: at(3).toISOString() }))
-    expect([moved.status, Object.keys(moved.body.error.fields ?? {})]).toEqual([400, ['exercises.0.sets.0']])
-    const cleared = await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { startedAt: null }))
-    expect(cleared.status).toBe(400)
-
-    expect((await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { reps: 7 }))).status).toBe(200)
+    // A recorded set's time can be corrected; the timeline rules still apply to the new time.
+    expect((await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { endedAt: at(3).toISOString() }))).status).toBe(200)
     session = await read(alex, sessionId)
-    expect(session.exercises[0]!.sets[0]).toMatchObject({ reps: 7, corrected: true })
+    expect(session.exercises[0]!.sets[0]).toMatchObject({ endedAt: at(3).toISOString(), corrected: true })
+    const backwards = await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { endedAt: at(0.5).toISOString() }))
+    expect([backwards.status, Object.keys(backwards.body.error.fields ?? {})]).toEqual([400, ['exercises.0.sets.0.endedAt']])
+    const future = await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { endedAt: new Date(Date.now() + 60 * 60_000).toISOString() }))
+    expect([future.status, Object.keys(future.body.error.fields ?? {})]).toEqual([400, ['exercises.0.sets.0.endedAt', 'exercises.0.sets.0']])
+
+    expect((await save((exercises) => Object.assign(setsOf(exercises, 0)[0]!, { reps: 7, type: 'warmup' }))).status).toBe(200)
+    session = await read(alex, sessionId)
+    expect(session.exercises[0]!.sets[0]).toMatchObject({ reps: 7, type: 'warmup', corrected: true })
 
     expect((await save((exercises) => Object.assign(setsOf(exercises, 0)[1]!, { startedAt: at(5).toISOString() }))).status).toBe(200)
     session = await read(alex, sessionId)
@@ -421,6 +427,7 @@ describe('autosave', () => {
     expect(Object.keys(shifted.body.error.fields ?? {})).toEqual(['exercises.0.sets.1.startedAt'])
     expect((await save((exercises) => Object.assign(setsOf(exercises, 0)[1]!, { startedAt: null }))).status).toBe(200)
     session = await read(alex, sessionId)
+    expect(session.exercises[0]!.sets[1]).toMatchObject({ corrected: false })
     expect(session.exercises[0]!.sets[1]!.startedAt).toBeUndefined()
   })
 
