@@ -5,6 +5,7 @@ import path from 'node:path'
 type ObjectId = { toHexString(): string }
 interface Collection {
   findOne(filter: object, options?: object): Promise<Record<string, unknown> | null>
+  find(filter: object, options?: object): { toArray(): Promise<Record<string, unknown>[]> }
   countDocuments(filter: object): Promise<number>
 }
 interface Client {
@@ -22,7 +23,19 @@ export interface Database {
   count: (collection: string, userId: ObjectId, filter?: Record<string, unknown>) => Promise<number>
   /** Recorded sets of the user's active workout, as stored on the server. */
   doneSets: (userId: ObjectId) => Promise<number>
+  /** The user's finished workouts as stored, oldest first. */
+  completedSessions: (userId: ObjectId) => Promise<StoredSession[]>
   close: () => Promise<void>
+}
+
+export interface StoredSet { type: string; weightKg: number | null; reps: number | null; startedAt: Date | null; endedAt: Date | null; corrected?: boolean }
+export interface StoredSession {
+  startedAt: Date
+  finishedAt: Date
+  revision: number
+  routineId: unknown
+  exercises: { name: string; sets: StoredSet[]; summary: Record<string, number> }[]
+  summary: Record<string, number>
 }
 
 export async function openDatabase(): Promise<Database> {
@@ -44,6 +57,8 @@ export async function openDatabase(): Promise<Database> {
       const exercises = ((session?.exercises as unknown[] | undefined) ?? []) as { sets: { endedAt?: Date }[] }[]
       return exercises.flatMap((exercise) => exercise.sets).filter((set) => set.endedAt).length
     },
+    completedSessions: async (userId) =>
+      (await db.collection('workoutsessions').find({ userId, status: 'completed' }, { sort: { startedAt: 1 } }).toArray()) as unknown as StoredSession[],
     close: () => client.close(),
   }
 }
