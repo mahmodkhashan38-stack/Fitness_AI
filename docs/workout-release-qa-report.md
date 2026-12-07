@@ -244,3 +244,37 @@ Use a dedicated test account, never real users' data, and no secrets on the comm
   Retry and keeps workouts on the device (only the API's own `SESSION_NOT_FOUND` ends a workout).
 - **Data:** no migration in any stage. New collections and fields are ignored by older releases (tested for FIT-49
   against the previous schema). Never drop or rewrite stored workouts as part of a rollback.
+
+### 8.5 Production results (released 1–6 Dec 2026)
+
+All seven stages were merged one at a time through pull requests, each with the three required CI checks, and
+verified in production with a dedicated test account (`fitness-verify` for the automated part, section 7 on
+physical devices). Rollback targets were recorded before each merge; none was used.
+
+| # | PR | Merge | Production checks | Deploy (after the stage) |
+|---|---|---|---|---|
+| 1 | #6 | `bc0634a` | Assets byte-identical to a local build; both themes unchanged | Cloudflare (CSS only) |
+| 2 | #7 | `d6c6884` | API exact and range sets, validation, cleanup: all passed | Render `dep-dc7j5rkipgvc738anol0` |
+| 3 | #8 | `ade8c17` | Editor: exact reps, weight, set types, legacy ranges, no-op save keeps the revision | Cloudflare |
+| 4 | #9 | `f22b154` | Sessions API: 23/23 | Render `dep-dc9apf3rjlhs73fq8de0` |
+| 5 | #10 | `9e20fcf` | Active workout: 23/23; devices (below) | Cloudflare `fb517341-5ee2-407a-b81b-46e54a1b1678` |
+| 6 | #11 | `52f7c9f` | History, progress, records, analytics API: 32/32 | Render `dep-dcapjfk0916s73dundi0` |
+| 7 | #12 | `0eb61ad` | History and Progress: 19/19; devices (below) | Cloudflare `bea671c9-06cb-48ed-86c5-fae97b6dac46` |
+
+Physical devices (section 7), production, dedicated test account:
+
+| Stage | Windows | iPhone Safari | iPhone PWA | Android |
+|---|---|---|---|---|
+| 5 (rows 1–10, 13–15) | 9/9 passed | 13/13 passed | 12/12 passed | **Not verified** |
+| 7 (rows 8b, 11–15) | 5/5 passed | 6/6 passed | 5/5 passed | **Not verified** |
+
+**Android exception.** No Android device was available. Releasing stage 7 before Android QA was approved by the
+owner as a release-gate exception (6 Dec 2026): Android stays "not verified", FIT-40 to FIT-45 and the epic FIT-29
+stay open until FIT-53 (physical Android QA) is done, and an Android problem reported in production triggers a
+Cloudflare rollback of the affected frontend stage. Assessed risk: the installed app's lifecycle under Android
+memory pressure, the system Back button and TalkBack were not checked on a device; offline storage, sync, timers
+and the update prompt run on the same browser engine as the verified Windows Chrome, and the stricter iOS lifecycle
+checks passed.
+
+**Known observation.** On stage 7, the built-in browser pane used for verification reported that the page wrote to
+the clipboard when "Reload to update" was clicked; investigated under FIT-52's preparation (see FIT-45).
