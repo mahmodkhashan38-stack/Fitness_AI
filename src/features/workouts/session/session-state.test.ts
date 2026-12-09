@@ -5,6 +5,7 @@ import {
   canReplace,
   cancelSet,
   changeRest,
+  correctSetTimes,
   editSetValues,
   exerciseSummary,
   finishSet,
@@ -19,6 +20,7 @@ import {
   replaceExercise,
   runningSet,
   sameContent,
+  setSetType,
   startSet,
   suggestedValues,
   toAutosave,
@@ -164,6 +166,44 @@ describe('editing the workout', () => {
     expect(changeRest(s, 'pause', now(1.5)).restTimer?.pausedAt).toBe(at(1.5))
     expect(changeRest(s, 'skip', now(1.5)).restTimer?.dismissedAt).toBe(at(1.5))
     expect(changeRest(session(), 'skip', now(1))).toEqual(session())
+  })
+})
+
+describe('corrections of recorded sets (FIT-52)', () => {
+  it('changes a set’s type: a done set is marked corrected, a set still to do is not, a running set keeps its type', () => {
+    let s = ok(logSet(session(), 0, 0, { weightKg: 60, reps: 8 }, now(2)))
+    s = setSetType(s, 0, 0, 'warmup')
+    expect(s.exercises[0]!.sets[0]).toMatchObject({ type: 'warmup', corrected: true })
+    s = setSetType(s, 0, 1, 'warmup')
+    expect(s.exercises[0]!.sets[1]).toMatchObject({ type: 'warmup', corrected: false })
+    expect(setSetType(s, 0, 1, 'warmup')).toBe(s)
+    const running = ok(startSet(session(), 1, 0, now(1)))
+    expect(setSetType(running, 1, 0, 'warmup')).toBe(running)
+  })
+
+  it('corrects a done set’s times (timed or untimed), marks it corrected and moves the countdown that follows it', () => {
+    let s = ok(startSet(session(), 0, 0, now(1)))
+    s = ok(finishSet(s, 0, 0, { weightKg: 60, reps: 8 }, now(2)))
+    expect(s.restTimer?.startedAt).toBe(at(2))
+    s = correctSetTimes(s, 0, 0, { startedAt: at(0.5), endedAt: at(1.5) })
+    expect(s.exercises[0]!.sets[0]).toMatchObject({ startedAt: at(0.5), endedAt: at(1.5), reps: 8, corrected: true })
+    // Rest begins when the set ends: the countdown starts at the corrected end.
+    expect(s.restTimer).toMatchObject({ afterSetId: 'b1', startedAt: at(1.5) })
+    // Without a start, the set is untimed.
+    s = correctSetTimes(s, 0, 0, { startedAt: null, endedAt: at(1.5) })
+    expect(s.exercises[0]!.sets[0]!.startedAt).toBeUndefined()
+    // Same times: nothing changes; a set not done can't be corrected.
+    expect(correctSetTimes(s, 0, 0, { startedAt: null, endedAt: at(1.5) })).toBe(s)
+    expect(correctSetTimes(s, 0, 1, { startedAt: null, endedAt: at(3) })).toBe(s)
+  })
+
+  it('drops a countdown that was already skipped when its set’s end is corrected (recorded rest comes from set times)', () => {
+    let s = ok(logSet(session(), 0, 0, { reps: 8 }, now(2)))
+    s = changeRest(s, 'skip', now(2.5))
+    expect(s.restTimer?.dismissedAt).toBe(at(2.5))
+    s = correctSetTimes(s, 0, 0, { startedAt: at(2.4), endedAt: at(2.8) })
+    expect(s.restTimer).toBeUndefined()
+    expect(toAutosave(s).restTimer).toBeNull()
   })
 })
 

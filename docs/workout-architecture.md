@@ -172,7 +172,7 @@ trusted and fixed), `restSeconds` (0–600 in 5 s steps), `notes?`.
 | `timeZone` | IANA zone of the device at the start (checked with `Intl`) |
 | `localStartDate` | `YYYY-MM-DD`: the start's calendar day in `timeZone`, **derived on every save** |
 | `exercises[]` | 0–30 exercise snapshots plus `exerciseKey` (derived: `catalog:<id>` or `custom:<id>`), `sets[]` (0–20) and `summary?` |
-| session set | `setId`, `type`, `planned?` (`reps?`, `minReps`, `maxReps`, `weightKg?`: the routine set's target, same rules as a planned set), `weightKg?` (actual; added weight for bodyweight), `reps?` (whole 0–100; required once done), `startedAt?`, `endedAt?`, `restTargetSeconds?`, `corrected` (weight or reps changed after recording) |
+| session set | `setId`, `type`, `planned?` (`reps?`, `minReps`, `maxReps`, `weightKg?`: the routine set's target, same rules as a planned set), `weightKg?` (actual; added weight for bodyweight), `reps?` (whole 0–100; required once done), `startedAt?`, `endedAt?`, `restTargetSeconds?`, `corrected` (weight, reps, type or times changed after recording, or recorded while editing a finished workout, FIT-52) |
 | `restTimer?` | the current rest countdown: `afterSetId`, `startedAt` (= that set's `endedAt`), `targetSeconds`, `adjustSeconds` (−600 to 1800 in 5 s steps), `pausedAt?`, `pausedMs`, `dismissedAt?`. Must be cleared on completion. |
 | `summary?` | calculated on completion (section 4); cleared while active |
 
@@ -314,6 +314,7 @@ until the server confirms it. A keepalive request can also simply be dropped by 
 | `GET /exercise-context?keys=` | Previous performance and records for up to 30 exercise keys (exercises added during a workout). |
 | `GET /:id` | Any of the user's workouts. |
 | `PUT /:id` | Autosave `{ revision, exercises, restTimer }` → `{ revision, updatedAt, serverNow }`. Stale revision: `409 SESSION_REVISION_CONFLICT` with the server copy; finished: `409 SESSION_COMPLETED`. A save without changes keeps the revision. |
+| `PUT /:id?status=completed` | Edits a finished workout (FIT-52): `{ revision, exercises }` (strict, no `restTimer`) → `{ session, context, serverNow }` with recalculated summaries. Active workout: `409 SESSION_NOT_COMPLETED`; stale revision: `409 SESSION_REVISION_CONFLICT`; any other `status` value: `400`. Start, finish, status, time zone, routine and the routine's `lastPerformedAt` never change. No change keeps the revision. |
 | `POST /:id/complete` | `{ revision, finishedAt }` → `{ session, context, serverNow }` with the server-calculated summaries. Completing again returns the completed workout. |
 | `DELETE /:id` | Discards the active workout (`204`); again `404`; a finished workout `409 SESSION_COMPLETED`. |
 
@@ -329,9 +330,11 @@ until the server confirms it. A keepalive request can also simply be dropped by 
 - **Start time:** the client's `clientStartedAt` when within 2 minutes of the server's clock, else the server's time.
 - **Autosave rules:** metadata, `planned`, `corrected` and summaries are never accepted from the client (`400`
   unknown field). Items keep their stored exercise by `itemId` (another exercise under a stored `itemId` is `400`);
-  new items get server-built metadata. `planned` follows its `setId`. A recorded set's times can't be rewritten, a
-  running set's start can only be cleared (cancel). Changing a recorded set's weight or reps sets `corrected`. The
-  timeline rules (section 3) are checked before saving and reported per field as `400`.
+  new items get server-built metadata. `planned` follows its `setId`. A running set's start can only be cleared
+  (cancel). Changing a recorded set's weight, reps, type or times sets `corrected` (FIT-52); corrected times must
+  still meet the timeline rules (section 3), which are checked on the whole workout before saving and reported per
+  field as `400` (nothing is saved). The same rules apply to editing a finished workout, inside its start and finish;
+  a set recorded there is stored untimed at the finish and marked `corrected`.
 - **Limits:** 60 writes a minute per user (`DEFAULT_SESSION_WRITE_LIMIT`); reads are not limited by it.
 - **Context:** for each exercise, the latest completed workout's done sets and the records over the whole history
   (`personalRecords`, by load type and loading).

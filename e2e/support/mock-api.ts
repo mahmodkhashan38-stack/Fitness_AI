@@ -208,7 +208,7 @@ function contextFor(account: MockAccount, keys: string[]): ExerciseContext[] {
 }
 
 /** Applies an autosave like the API: metadata and planned targets by id, `corrected` when a recorded set changes. */
-function applyAutosave(session: WorkoutSession, input: AutosaveInput): WorkoutSession {
+function applyAutosave(session: WorkoutSession, input: AutosaveInput, mode: 'active' | 'completed' = 'active'): WorkoutSession {
   const items = new Map(session.exercises.map((exercise) => [exercise.itemId, exercise]))
   const sets = new Map(session.exercises.flatMap((exercise) => exercise.sets.map((set) => [set.setId, set] as const)))
   const exercises = input.exercises.map((item): SessionExercise => {
@@ -229,7 +229,9 @@ function applyAutosave(session: WorkoutSession, input: AutosaveInput): WorkoutSe
       ...(item.notes ? { notes: item.notes } : {}),
       sets: item.sets.map((set) => {
         const stored = sets.get(set.setId)
-        const corrected = stored?.corrected === true || (stored?.endedAt !== undefined && (stored.weightKg !== set.weightKg || stored.reps !== set.reps))
+        // As the API (FIT-52): a recorded set changed in values, type or times; a set recorded while editing a finished workout.
+        const changed = stored?.endedAt !== undefined && (stored.weightKg !== set.weightKg || stored.reps !== set.reps || stored.type !== set.type || stored.startedAt !== set.startedAt || stored.endedAt !== set.endedAt)
+        const corrected = stored?.corrected === true || changed || (mode === 'completed' && stored?.endedAt === undefined && set.endedAt !== undefined)
         return { ...set, ...(stored?.planned ? { planned: stored.planned } : {}), corrected }
       }),
     }
@@ -448,6 +450,18 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
           if (found.status !== 'completed') return json(route, 409, { error: { code: 'SESSION_ACTIVE', message: 'x' } })
           account = { ...account, completedSessions: (account.completedSessions ?? []).filter((entry) => entry.id !== id) }
           return route.fulfill({ status: 204 })
+        }
+        // FIT-52: corrections to a finished workout (its start, finish and routine stay; totals are recalculated).
+        if (method === 'PUT' && url.searchParams.get('status') === 'completed') {
+          if (found.status !== 'completed') return json(route, 409, { error: { code: 'SESSION_NOT_COMPLETED', message: 'x', current: found } })
+          const input = body as { revision: number; exercises: AutosaveInput['exercises'] }
+          if (input.revision !== found.revision) return json(route, 409, { error: { code: 'SESSION_REVISION_CONFLICT', message: 'x', current: found } })
+          const applied = applyAutosave(found, { revision: input.revision, exercises: input.exercises, restTimer: null }, 'completed')
+          const { summary: _old, ...unsummarised } = applied
+          void _old
+          const edited = summarize({ ...unsummarised, exercises: unsummarised.exercises.map(({ summary: _s, ...exercise }) => (void _s, exercise)), updatedAt: serverNow })
+          account = { ...account, completedSessions: (account.completedSessions ?? []).map((entry) => (entry.id === id ? edited : entry)) }
+          return respond(200, edited)
         }
         if (found.status === 'completed') {
           if (complete) return respond(200, found)

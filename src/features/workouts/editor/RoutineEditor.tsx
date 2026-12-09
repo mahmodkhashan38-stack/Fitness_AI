@@ -1,7 +1,7 @@
 import { ArrowLeft, Dumbbell, Plus, Save } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useBlocker, useLocation, useNavigate } from 'react-router'
-import { Alert, Button, Dialog, EmptyState, Input, Skeleton, Spinner } from '@/components/ui'
+import { Alert, Button, Dialog, EmptyState, Input, Skeleton, Spinner, StickyActionBar } from '@/components/ui'
 import { ROUTINE_LIMITS } from '@/constants/exercise-catalog'
 import { ROUTES } from '@/constants/routes'
 import AddExerciseDialog from '@/features/workouts/editor/AddExerciseDialog'
@@ -334,14 +334,14 @@ function RoutineEditor({ routineId }: RoutineEditorProps) {
           )}
         </section>
 
-        <div className="sticky bottom-[calc(var(--spacing-bottom-nav)+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-col-reverse gap-2 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:flex-row sm:justify-end sm:rounded-card sm:border md:bottom-4">
+        <StickyActionBar className="flex-col-reverse sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={() => navigate(ROUTES.workouts)} className="w-full sm:w-auto">
             Cancel
           </Button>
           <Button type="submit" leftIcon={<Save />} loading={saving} loadingText="Saving…" className="w-full sm:w-auto">
             {routineId ? 'Save changes' : 'Save routine'}
           </Button>
-        </div>
+        </StickyActionBar>
       </form>
 
       <AddExerciseDialog key={addKey} open={addOpen} onClose={() => setAddOpen(false)} onAdd={onAdd} remaining={remaining} />

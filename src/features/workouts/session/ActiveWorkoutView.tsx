@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, CircleCheck, CloudOff, Dumbbell, Flag, ListOrdered, Loader2, MoreVertical, NotebookPen, Play, Plus, Square, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Input, Menu, Spinner, Textarea } from '@/components/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Input, Menu, Spinner, StickyActionBar, Textarea } from '@/components/ui'
 import { ROUTES } from '@/constants/routes'
 import { loggingConvention } from '@/constants/muscles'
 import AddExerciseDialog from '@/features/workouts/editor/AddExerciseDialog'
@@ -9,12 +9,15 @@ import { useActiveWorkout } from '@/features/workouts/session/active-workout-con
 import { unlockAudio } from '@/features/workouts/session/alerts'
 import ExerciseListDialog from '@/features/workouts/session/ExerciseListDialog'
 import RestTimerPanel from '@/features/workouts/session/RestTimerPanel'
+import { setTimesProblem } from '@/features/workouts/session/set-times'
+import SetTimesDialog from '@/features/workouts/session/SetTimesDialog'
 import {
   addExercises,
   addSet,
   canAddSet,
   cancelSet,
   changeRest,
+  correctSetTimes,
   editSetValues,
   exerciseSummary,
   exercisesFromDrafts,
@@ -121,7 +124,7 @@ function CorrectSetDialog({ exercise, index, onClose, onSave }: { exercise: Sess
       open={set !== undefined}
       onClose={onClose}
       title={`Correct set ${(index ?? 0) + 1}`}
-      description="Change what you recorded. The set is marked as corrected; its times stay as they were."
+      description="Change what you recorded. The set is marked as corrected."
       size="sm"
       footer={
         <>
@@ -153,6 +156,7 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
   const [addKey, setAddKey] = useState(0)
   const [confirm, setConfirm] = useState<'finish' | 'discard' | { removeExercise: number } | null>(null)
   const [correcting, setCorrecting] = useState<number | null>(null)
+  const [timing, setTiming] = useState<number | null>(null)
   const [notesOpen, setNotesOpen] = useState(false)
   const [repsMissing, setRepsMissing] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -364,6 +368,7 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
                 repsMissing={repsMissing && s === currentSetIndex}
                 onValues={(values) => act((value) => editSetValues(value, current, s, values))}
                 onEdit={() => setCorrecting(s)}
+                onCorrectTime={() => setTiming(s)}
                 onToggleType={() => act((value) => setSetType(value, current, s, set.type === 'warmup' ? 'normal' : 'warmup'))}
                 onRemove={() => {
                   act((value) => removeSet(value, current, s), true)
@@ -395,7 +400,7 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
         </Card>
       )}
 
-      <div className="sticky bottom-[calc(var(--spacing-bottom-nav)+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-col gap-2 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-card sm:border md:bottom-4">
+      <StickyActionBar className="flex-col">
         {showRest && rest && <RestTimerPanel timer={rest} now={now} onAction={(action) => act((value) => changeRest(value, action, Date.now() + workout.clockOffsetMs))} />}
         {primary && (
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
@@ -419,7 +424,7 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
             Finish workout
           </Button>
         )}
-      </div>
+      </StickyActionBar>
 
       <ExerciseListDialog
         open={listOpen}
@@ -469,6 +474,22 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
           setAddOpen(null)
         }}
       />
+
+      {exercise && (
+        <SetTimesDialog
+          set={timing === null ? null : (exercise.sets[timing] ?? null)}
+          setLabel={`set ${(timing ?? 0) + 1}`}
+          timeZone={session.timeZone}
+          window={{ from: Date.parse(session.startedAt), to: now }}
+          check={(start, end) => (timing === null ? null : setTimesProblem(session, current, timing, start, end, { from: Date.parse(session.startedAt), to: now }))}
+          onClose={() => setTiming(null)}
+          onSave={(times) => {
+            if (timing !== null) act((value) => correctSetTimes(value, current, timing, times), true)
+            setAnnouncement(`Corrected the time of set ${(timing ?? 0) + 1}.`)
+            setTiming(null)
+          }}
+        />
+      )}
 
       {exercise && correcting !== null && (
         <CorrectSetDialog
