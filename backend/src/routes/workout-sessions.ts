@@ -2,10 +2,10 @@ import { Router } from 'express'
 import type { DatabaseStatus } from '../database/connection.js'
 import { authenticated, requireAuth, requireDatabase } from '../middleware/auth.js'
 import { createUserRateLimiter, DEFAULT_SESSION_WRITE_LIMIT, type RateLimitOptions } from '../middleware/rate-limit.js'
-import { autosaveSession, completeSession, discardSession, exerciseContext, getActiveSession, getSession, startSession } from '../services/session-service.js'
+import { autosaveSession, completeSession, discardSession, editCompletedSession, exerciseContext, getActiveSession, getSession, startSession } from '../services/session-service.js'
 import { deleteCompletedSession, listHistory, parseHistoryQuery } from '../services/workout-history-service.js'
 import { validationError } from '../utils/validation.js'
-import { parseAutosave, parseComplete, parseExerciseKeys, parseStart, readSessionId } from '../workouts/session-validation.js'
+import { parseAutosave, parseComplete, parseCompletedEdit, parseExerciseKeys, parseStart, readSessionId } from '../workouts/session-validation.js'
 
 export interface WorkoutSessionsRouterOptions {
   secureCookies: boolean
@@ -54,9 +54,17 @@ export function createWorkoutSessionsRouter({ secureCookies, getDatabaseStatus, 
     res.json(await getSession(authenticated(res).userId, readSessionId(req.params.id)))
   })
 
+  /*
+   * Without a query: autosaves the active workout (FIT-39; a finished one is 409 SESSION_COMPLETED,
+   * so an older app or a stale device can never change a finished workout).
+   * `?status=completed`: corrects a finished workout (FIT-52; an active one is 409 SESSION_NOT_COMPLETED).
+   */
   router.put(`${path}/:id`, async (req, res) => {
     const id = readSessionId(req.params.id)
-    res.json(await autosaveSession(authenticated(res).userId, id, parseAutosave(req.body)))
+    const { status } = req.query
+    if (status === 'completed') res.json(await editCompletedSession(authenticated(res).userId, id, parseCompletedEdit(req.body)))
+    else if (status === undefined) res.json(await autosaveSession(authenticated(res).userId, id, parseAutosave(req.body)))
+    else throw validationError({ status: 'Use status=completed to change a finished workout.' })
   })
 
   router.post(`${path}/:id/complete`, async (req, res) => {

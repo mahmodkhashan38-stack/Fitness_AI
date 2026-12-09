@@ -247,6 +247,23 @@ export function parseAutosave(body: unknown): AutosaveInput {
   return { revision: revision as number, exercises: items, restTimer: timer }
 }
 
+export interface CompletedEditInput {
+  revision: number
+  exercises: SessionItemInput[]
+}
+
+/**
+ * Body of PUT /api/users/me/workout-sessions/:id?status=completed (FIT-52): a finished workout's
+ * corrected exercises and sets, plus the revision they were made to. Same item and set rules as the
+ * autosave; a finished workout has no rest countdown, and its start, finish, status, time zone and
+ * routine are not part of the body (unknown fields are rejected).
+ */
+export function parseCompletedEdit(body: unknown): CompletedEditInput {
+  const data = readObject(body, ['revision', 'exercises'])
+  const { revision, exercises } = parseAutosave({ revision: data.revision, exercises: data.exercises, restTimer: null })
+  return { revision, exercises }
+}
+
 /** Body of POST /api/users/me/workout-sessions/:id/complete. */
 export function parseComplete(body: unknown): CompleteInput {
   const data = readObject(body, ['revision', 'finishedAt'])
