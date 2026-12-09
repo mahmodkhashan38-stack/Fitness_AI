@@ -41,6 +41,11 @@ Required checks (exact names):
 | 5 | `release/5-fit-39-41-frontend` | `release/4-fit-39-backend` | `516c3e3` | App | feat(web): active workout, offline sync, timers, sign-out guard (FIT-40, FIT-41) |
 | 6 | `release/6-fit-42-45-backend` | `release/5-fit-39-41-frontend` | `fbd5e1a` | API (app identical) | feat(api): history, progress, records, weekly analytics; release checks (FIT-42–45) |
 | 7 | `release/7-fit-42-45-frontend` | `release/6-fit-42-45-backend` | = `fit-45-release-readiness` tree | App | feat(web): history and progress screens; real-stack tests; release docs (FIT-42–45) |
+| 8 | `release/8-fit-52-backend` | `release/7-fit-42-45-frontend` | `715cef7` | API (app identical) | feat(api): correct finished workouts and recorded set times and types (FIT-52) |
+| 9 | `release/9-fit-52-frontend` | `release/8-fit-52-backend` | = `fit-52-workout-editing` tree | App | feat(web): edit finished workouts, set-time corrections, focus not obscured (FIT-52) |
+
+Stages 8 and 9 (FIT-52) follow the same steps; details, compatibility and rollback in
+`docs/fit-52-workout-editing.md`.
 
 Production:
 - app (Cloudflare Workers): `https://fitness-ai.mhmod-2004-2006.workers.dev`
@@ -54,7 +59,7 @@ Set the variables, for example for stage 2:
 N=2; CUR=release/2-fit-49-backend; PREV=release/1-fit-26-tailwind; TREE=bb0d07e
 ```
 
-### 1. Bring the branch up to date with main (stages 2–7)
+### 1. Bring the branch up to date with main (stages 2–9)
 
 After the previous stage is merged, `main` has a merge commit that this branch lacks. The strict check policy needs
 it. Its tree equals the previous stage, so the update can't change this stage's content:
@@ -165,6 +170,8 @@ targets. Transition only after the stage is verified in production.
 | 5 | FIT-39, FIT-40, FIT-41 → Done after the physical-device rows 2–10 pass on iPhone and Android. |
 | 6 | FIT-42, FIT-43, FIT-44: comment "API live". |
 | 7 | FIT-42, FIT-43, FIT-44 → Done; FIT-45 → Done after the whole device checklist passes and no High or Highest bug is open; then the epic FIT-29 → Done. |
+| 8 | FIT-52: comment "API live" with the `verify.ps1 -Stage 8` result (stays In Progress). |
+| 9 | FIT-52 → Done after `verify.ps1 -Stage 9` and the FIT-52 device checklist pass; Android stays with FIT-53. |
 
 ### After stage 7
 
