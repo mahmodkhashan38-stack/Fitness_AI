@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeft, ArrowUp, Clock, MoreVertical, Plus, Save, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useBlocker, useNavigate, useParams } from 'react-router'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, IconButton, Menu, Select, Skeleton, Textarea } from '@/components/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, IconButton, Menu, Select, Skeleton, StickyActionBar, Textarea } from '@/components/ui'
 import { ROUTINE_LIMITS } from '@/constants/exercise-catalog'
 import { loggingConvention } from '@/constants/muscles'
 import AddExerciseDialog from '@/features/workouts/editor/AddExerciseDialog'
@@ -477,7 +477,7 @@ function WorkoutEditView() {
           </ol>
         </section>
 
-        <div className="sticky bottom-[calc(var(--spacing-bottom-nav)+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-col-reverse gap-2 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:flex-row sm:items-center sm:justify-end sm:rounded-card sm:border md:bottom-4">
+        <StickyActionBar className="flex-col-reverse sm:flex-row sm:items-center sm:justify-end">
           {dirty && (
             <Button
               variant="ghost"
@@ -500,7 +500,7 @@ function WorkoutEditView() {
           <Button type="submit" leftIcon={<Save />} loading={saving} loadingText="Saving…" disabled={!online} className="w-full sm:w-auto">
             Save changes
           </Button>
-        </div>
+        </StickyActionBar>
       </form>
 
       <AddExerciseDialog

@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, CircleCheck, CloudOff, Dumbbell, Flag, ListOrdered, Loader2, MoreVertical, NotebookPen, Play, Plus, Square, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Input, Menu, Spinner, Textarea } from '@/components/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Input, Menu, Spinner, StickyActionBar, Textarea } from '@/components/ui'
 import { ROUTES } from '@/constants/routes'
 import { loggingConvention } from '@/constants/muscles'
 import AddExerciseDialog from '@/features/workouts/editor/AddExerciseDialog'
@@ -400,7 +400,7 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
         </Card>
       )}
 
-      <div className="sticky bottom-[calc(var(--spacing-bottom-nav)+env(safe-area-inset-bottom))] z-20 -mx-4 flex flex-col gap-2 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:mx-0 sm:rounded-card sm:border md:bottom-4">
+      <StickyActionBar className="flex-col">
         {showRest && rest && <RestTimerPanel timer={rest} now={now} onAction={(action) => act((value) => changeRest(value, action, Date.now() + workout.clockOffsetMs))} />}
         {primary && (
           <div className="flex flex-col gap-2 sm:flex-row-reverse">
@@ -424,7 +424,7 @@ function WorkoutScreen({ workout }: { workout: StoredWorkout }) {
             Finish workout
           </Button>
         )}
-      </div>
+      </StickyActionBar>
 
       <ExerciseListDialog
         open={listOpen}
