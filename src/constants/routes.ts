@@ -12,6 +12,8 @@ export const ROUTES = {
   workoutSession: '/workouts/session',
   /** A completed workout (FIT-42). */
   workoutHistoryDetail: '/workouts/history/:id',
+  /** Correcting a completed workout (FIT-52). */
+  workoutHistoryEdit: '/workouts/history/:id/edit',
   nutrition: '/nutrition',
   aiCoach: '/ai-coach',
   progress: '/progress',

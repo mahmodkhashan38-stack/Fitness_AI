@@ -224,6 +224,18 @@ export function autosaveSession(id: string, input: AutosaveInput, request: { kee
   return (request.client ?? apiClient).put(sessionPath(id), { body: input, parse: parseAutosaveResult, keepalive: request.keepalive, ...options })
 }
 
+/** A finished workout's corrected exercises and sets (FIT-52): what the client owns, never times of the workout itself. */
+export type FinishedEditInput = Omit<AutosaveInput, 'restTimer'>
+
+/**
+ * Corrects a finished workout (FIT-52, `PUT …/:id?status=completed`). The server keeps its start,
+ * finish and routine and recalculates its summaries; a stale `revision` is SESSION_REVISION_CONFLICT
+ * with the server's copy (see `sessionConflict`). Online only: never queued.
+ */
+export function editFinishedSession(id: string, input: FinishedEditInput, client: ApiClient = apiClient): Promise<SessionResponse> {
+  return client.put(sessionPath(id), { body: input, query: { status: 'completed' }, parse: parseSessionResponse, ...options })
+}
+
 /** Completes the workout; completing again returns the completed workout. */
 export function completeSession(id: string, input: { revision: number; finishedAt: string }, client: ApiClient = apiClient): Promise<SessionResponse> {
   return client.post(`${sessionPath(id)}/complete`, { body: input, parse: parseSessionResponse, ...options })

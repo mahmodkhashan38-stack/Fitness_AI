@@ -3,6 +3,18 @@
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     scrollbar-gutter: stable;
+    /* Keep keyboard focus clear of the sticky header, the bottom navigation and a sticky action bar
+       (StickyActionBar publishes its height): focusing scrolls the control into the visible part
+       (WCAG 2.4.11 Focus Not Obscured). */
+    scroll-padding-top: calc(var(--spacing-header-mobile) + env(safe-area-inset-top) + 0.5rem);
+    scroll-padding-bottom: calc(var(--spacing-bottom-nav) + env(safe-area-inset-bottom) + var(--sticky-actions-height, 0px) + 0.5rem);
+  }
+
+  @media (width >= 48rem) {
+    html {
+      scroll-padding-top: calc(var(--spacing-header) + 0.5rem);
+      scroll-padding-bottom: calc(var(--sticky-actions-height, 0px) + 1.5rem);
+    }
   }
 
   body {
