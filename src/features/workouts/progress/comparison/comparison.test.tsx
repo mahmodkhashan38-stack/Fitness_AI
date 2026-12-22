@@ -51,7 +51,7 @@ function benchWorkout(n: number, sets: [number, number, ('normal' | 'warmup')?][
 }
 
 const SIX: ComparisonWorkout[] = [
-  benchWorkout(1, [[70, 8], [70, 8], [70, 7]]),
+  benchWorkout(1, [[70, 8], [70, 8], [70, 7]], { records: { ...flags, maxWeightKg: 'initial', bestE1rmKg: 'initial', volumeKg: 'initial' } }),
   benchWorkout(2, [[72.5, 8], [72.5, 7]], { changes: { ...noChange, baselineSessionId: '66a000000000000000000001', maxWeightKg: 3.6, totalReps: -34.8, volumeKg: -31, bestE1rmKg: 3.6 } }),
   benchWorkout(3, [[40, 10, 'warmup'], [75, 8], [75, 8], [75, 6]], { changes: { ...noChange, baselineSessionId: '66a000000000000000000002', maxWeightKg: 3.4, totalReps: 46.7, volumeKg: 51.7, bestE1rmKg: 3.4 }, records: { ...flags, maxWeightKg: 'new', bestE1rmKg: 'new', volumeKg: 'new' } }),
   benchWorkout(4, [[75, 9], [75, 8]], { changes: { ...noChange, baselineSessionId: '66a000000000000000000003', maxWeightKg: 0, totalReps: -22.7, volumeKg: -22.7, bestE1rmKg: 1.6, sameWeightReps: { weightKg: 75, reps: 9, previousReps: 8, percent: 12.5 } }, records: { ...flags, maxWeightKg: 'tie', repsAtWeight: [{ weightKg: 75, reps: 9, status: 'new' }] } }),
@@ -220,6 +220,8 @@ describe('Exercise progress tab', () => {
     expect(cells('Set 3')).toEqual(['70 kg × 7', '—none', '75 kg × 6', '—none', '—none', '—none'])
     expect(cells('Warm-ups')[2]).toBe('40 kg × 10')
     expect(cells('Reps at same weight')[3]).toBe('+1 repat 75 kg (+12.5%)')
+    // The first workout is the baseline: one neutral label, no trophy, not counted as an improvement.
+    expect(cells('Records')[0]).toBe('Initial record')
     expect(cells('Records')[3]).toContain('Tied weight')
     expect(cells('Records')[3]).toContain('New reps · 75 kg')
     // The first column has no earlier workout shown: no change.

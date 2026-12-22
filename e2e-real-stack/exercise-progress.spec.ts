@@ -125,6 +125,8 @@ test('compare a routine’s latest workouts with the server’s figures; edits, 
     await expect.poll(() => cells(page, 'Warm-ups')).toEqual(['40 kg × 10', '40 kg × 10', '40 kg × 10'])
     await expect.poll(() => cells(page, 'Volume')).toEqual(['1,120 kg', '1,050 kg', '1,200 kg'])
     await expect.poll(() => cells(page, 'Estimated 1RM')).toEqual(['88.7 kg', '95 kg', '97.5 kg'])
+    // The first workout sets the baseline (Initial record), never claimed as an improvement.
+    await expect.poll(async () => (await cells(page, 'Records'))[0]).toBe('Initial record')
     await expect.poll(async () => (await cells(page, 'Records'))[1]).toContain('New weight')
     await expect.poll(async () => (await cells(page, 'Records'))[2]).toContain('Tied weight')
     await expect.poll(async () => (await cells(page, 'Reps at same weight'))[2]).toBe('+1 repat 75 kg (+12.5%)')

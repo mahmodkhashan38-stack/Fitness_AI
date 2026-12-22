@@ -22,7 +22,7 @@ const isNullableInstant = (value: unknown): value is string | null => value === 
 const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T => typeof value === 'string' && (values as readonly string[]).includes(value)
-const isStatus = (value: unknown) => value === null || value === 'new' || value === 'tie'
+const isStatus = (value: unknown) => value === null || value === 'new' || value === 'tie' || value === 'initial'
 
 const invalid = (): never => {
   throw new TypeError('Unexpected exercise comparison payload')

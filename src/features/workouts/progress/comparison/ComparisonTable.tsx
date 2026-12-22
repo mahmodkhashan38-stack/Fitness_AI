@@ -5,7 +5,7 @@ import { historyDetailPath } from '@/features/workouts/history/history-paths'
 import { formatPercentChange, formatSameWeightReps, metricLabel, splitSets } from '@/features/workouts/progress/comparison/comparison-format'
 import { Change } from '@/features/workouts/progress/comparison/SummaryCards'
 import { formatCount, formatKg, formatLocalDate, formatSetResult, formatVolume } from '@/features/workouts/session/workout-format'
-import type { ComparisonWorkout, ExerciseComparison } from '@/types/exercise-comparison'
+import type { ComparisonWorkout, ExerciseComparison, RecordStatus } from '@/types/exercise-comparison'
 import { cn } from '@/utils/cn'
 
 const dash = (
@@ -47,7 +47,9 @@ function SectionRow({ title, span }: { title: string; span: number }) {
 function RecordCell({ workout }: { workout: ComparisonWorkout }) {
   const { records } = workout
   const items: string[] = []
-  const add = (status: 'new' | 'tie' | null, name: string) => status && items.push(`${status === 'new' ? 'New' : 'Tied'} ${name}`)
+  // The first workout with these figures is the baseline: one neutral "Initial record", never an improvement.
+  if ([records.maxWeightKg, records.bestE1rmKg, records.volumeKg].includes('initial')) items.push('Initial record')
+  const add = (status: RecordStatus, name: string) => (status === 'new' || status === 'tie') && items.push(`${status === 'new' ? 'New' : 'Tied'} ${name}`)
   add(records.maxWeightKg, 'weight')
   add(records.bestE1rmKg, '1RM')
   add(records.volumeKg, 'volume')
@@ -174,7 +176,7 @@ function ComparisonTable({ comparison }: { comparison: ExerciseComparison }) {
         </table>
       </div>
       <p className="text-caption text-foreground-muted">
-        Changes compare each workout with the previous one of this routine, also when that one isn’t shown. Reps at the same weight count only sets at exactly the heaviest weight of the workout. — means no data or nothing to compare.
+        Changes compare each workout with the previous one of this routine, also when that one isn’t shown. Reps at the same weight count only sets at exactly the heaviest weight of the workout. Initial record: the first workout with these figures, the baseline later workouts are measured against. — means no data or nothing to compare.
       </p>
     </section>
   )

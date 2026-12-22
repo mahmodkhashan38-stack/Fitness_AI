@@ -54,7 +54,7 @@ const BASE: ComparisonWorkout[] = PLAN.map(({ day, sets }, index) => {
     sets: sets.map(([weightKg, reps, type]) => ({ type: type ?? 'normal', weightKg, reps, e1rmKg: type === 'warmup' ? null : e1rm(weightKg, reps) })),
     metrics,
     changes: none,
-    records: index === 2 || index === 5 ? { ...noRecords, maxWeightKg: 'new', bestE1rmKg: 'new' } : index === 3 ? { ...noRecords, maxWeightKg: 'tie', repsAtWeight: [{ weightKg: 75, reps: 9, status: 'new' }] } : noRecords,
+    records: index === 0 ? { ...noRecords, maxWeightKg: 'initial', bestE1rmKg: 'initial', volumeKg: 'initial' } : index === 2 || index === 5 ? { ...noRecords, maxWeightKg: 'new', bestE1rmKg: 'new' } : index === 3 ? { ...noRecords, maxWeightKg: 'tie', repsAtWeight: [{ weightKg: 75, reps: 9, status: 'new' }] } : noRecords,
   }
 })
 

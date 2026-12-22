@@ -22,7 +22,8 @@ export interface ComparisonOptionRoutine {
   exercises: ComparisonOptionExercise[]
 }
 
-export type RecordStatus = 'new' | 'tie' | null
+/** 'initial': the first workout with a value — the baseline, not an improvement. */
+export type RecordStatus = 'new' | 'tie' | 'initial' | null
 
 export interface ComparisonMetrics {
   maxWeightKg: number | null

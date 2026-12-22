@@ -27,7 +27,7 @@ Exercise progress, top to bottom:
 4. **Workout by workout table**: one column per workout, oldest left, latest right in the primary (lime) colour;
    the date links to the workout details. Rows: each working set ("Set 1 … n", weight × reps, numbered among working
    sets only), a Warm-ups row, Performance (working weight, total reps, volume, estimated 1RM, completed sets),
-   Records (New weight / New 1RM / Tied weight / New reps · 75 kg …), Change vs previous workout (percentages and
+   Records (Initial record / New weight / New 1RM / Tied weight / New reps · 75 kg …), Change vs previous workout (percentages and
    "Reps at same weight"). A missing value is an em dash read as "none". On narrow screens the table scrolls sideways
    with the metric column sticky; a focused date is scrolled fully clear of that column.
 5. **Performance**: chart type tabs Area · Bar (with a metric select) · Radar · Lines. Every chart has keyboard-
@@ -52,7 +52,9 @@ ProgressView (tabs, URL)
 - **Server computes every figure.** `backend/src/workouts/comparison.ts` is pure (`buildComparison`,
   `percentChange`, `sameWeightReps`, `bestRepsByWeight`); `backend/src/services/exercise-comparison-service.ts`
   loads the data; the frontend only formats. Both the comparison and the existing Progress records use the same
-  `workingMetrics(loadType, summary)` from `analytics.ts`, so the two pages can't disagree.
+  `workingMetrics(loadType, summary)` from `analytics.ts`, so weights, reps and the 1RM can't disagree. One
+  deliberate difference: when the same exercise appears twice in one workout, the comparison adds both items into
+  one workout column (one volume), while the Overview trends keep them as separate points.
 - **Nothing derived is stored**: no new collection, field, index or migration. Every request reads the current
   workouts, so FIT-52 edits, warm-up changes, deletions and routine renames show at once; no client cache.
 - `useLoad` (extracted from `ProgressView`) aborts the previous request when the selection changes and exposes the
@@ -84,7 +86,7 @@ Measured: 400 workouts of one exercise answer in < 2 s on the test machine with 
 | % change | (current − previous) / previous × 100, rounded to 0.1; **null** when either value is missing or the previous is 0 (shown as "—"), never ±∞ or NaN, never −0. "No change" for 0. |
 | Previous workout | The routine's previous completed workout with the exercise, also when it lies before the displayed window. |
 | Reps at same weight | Reps at the current workout's heaviest working weight vs the previous workout at *exactly* that weight; nothing when the previous one had no set at it (more reps at a lower weight is not an improvement). |
-| Records | Over the exercise's whole history in **every** routine with the same convention: above every earlier workout = New, equal = Tied; the very first workout sets none. Reps records per exact weight. |
+| Records | Over the exercise's whole history in **every** routine with the same convention: above every earlier workout = New, equal = Tied. The first workout with a value is the **Initial record** (status `initial`): the baseline, shown as one neutral label without a trophy and never as an improvement. Reps records per exact weight, from the second workout at that weight (the first one at a weight is a baseline). |
 | Strength change | Estimated 1RM, first displayed → latest workout; unavailable for bodyweight, a single workout, or a missing value. |
 | Conventions | A routine's workouts logged with another load type or loading are not mixed in; their count is shown. |
 | Order | Local start date, then start time, then id; dates are shown in the workout's own local date. |
