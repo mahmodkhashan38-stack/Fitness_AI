@@ -1,18 +1,18 @@
 import { Dumbbell, LineChart } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Alert, Button, Card, EmptyState, Select, Skeleton } from '@/components/ui'
+import { Alert, Button, Card, EmptyState, Select, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui'
 import { ROUTES } from '@/constants/routes'
+import ExerciseComparisonView from '@/features/workouts/progress/comparison/ExerciseComparisonView'
 import ExerciseProgressPanel from '@/features/workouts/progress/ExerciseProgressPanel'
 import { compareWithLastWeek, deviceTimeZone, parseRange, RANGE_OPTIONS, weekLabel } from '@/features/workouts/progress/progress-format'
 import TrendChart from '@/features/workouts/progress/TrendChart'
+import { useLoad } from '@/features/workouts/progress/use-load'
 import { formatDuration } from '@/features/workouts/session/timers'
 import { formatCount, formatKg, formatVolume, TOTAL_REPS_NOTE } from '@/features/workouts/session/workout-format'
 import { fetchPersonalRecords, fetchWeeklyAnalytics } from '@/services/api/workout-history'
 import type { RecordListEntry, WeekRange, WeeklyAnalytics, WeeklySummaryRow } from '@/types/workout-history'
 import { cn } from '@/utils/cn'
-
-type Load<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: T }
 
 type WeeklyMetric = 'volumeKg' | 'completedSets' | 'workouts' | 'totalReps' | 'durationMs'
 
@@ -160,7 +160,7 @@ function ExerciseSection({ records, exercise, range, timeZone, onSelect }: { rec
   return (
     <section aria-labelledby="progress-exercises" className="flex flex-col gap-3">
       <h2 id="progress-exercises" className="text-h3 text-foreground">
-        Exercise progress
+        Records and trends
       </h2>
       <Select
         label="Exercise"
@@ -202,25 +202,6 @@ function PersonalRecords({ records, selected, onSelect }: { records: RecordListE
   )
 }
 
-/** Loads `load()` again whenever it changes (pass a useCallback); `retry` loads again. */
-function useLoad<T>(load: (signal: AbortSignal) => Promise<T>): [Load<T>, () => void] {
-  const [attempt, setAttempt] = useState(0)
-  const [state, setState] = useState<{ load: typeof load | null; attempt: number; value: Load<T> }>({ load: null, attempt: -1, value: { status: 'loading' } })
-  useEffect(() => {
-    const controller = new AbortController()
-    load(controller.signal).then(
-      (data) => setState({ load, attempt, value: { status: 'ready', data } }),
-      () => {
-        if (!controller.signal.aborted) setState({ load, attempt, value: { status: 'error' } })
-      },
-    )
-    return () => controller.abort()
-  }, [load, attempt])
-  // New inputs or a retry show loading until their own answer arrives.
-  const value: Load<T> = state.load === load && state.attempt === attempt ? state.value : { status: 'loading' }
-  return [value, () => setAttempt((current) => current + 1)]
-}
-
 const loadRecords = (signal: AbortSignal) => fetchPersonalRecords({ signal })
 
 function LoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
@@ -239,8 +220,8 @@ function LoadError({ title, onRetry }: { title: string; onRetry: () => void }) {
   )
 }
 
-/** The Progress page (FIT-43, FIT-44): weekly summary, exercise records and trends, from completed workouts only. */
-function ProgressView() {
+/** The Overview tab: weekly summary, exercise records and trends (FIT-43, FIT-44), unchanged. */
+function OverviewTab() {
   const [params, setParams] = useSearchParams()
   const range = parseRange(params.get('range'))
   const exercise = params.get('exercise')
@@ -260,48 +241,78 @@ function ProgressView() {
 
   const empty = records.status === 'ready' && records.data.length === 0 && weekly.status === 'ready' && weekly.data.weeks.every((week) => week.workouts === 0)
 
+  if (empty) {
+    return (
+      <EmptyState
+        icon={<LineChart />}
+        title="No progress to show yet"
+        description="Finish a workout and your weekly summary, records and trends appear here."
+        headingLevel="h2"
+        action={
+          <Link to={ROUTES.workouts} className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-control bg-primary px-4 text-label text-primary-foreground hover:bg-primary-hover">
+            <Dumbbell className="size-4" aria-hidden="true" /> Go to workouts
+          </Link>
+        }
+      />
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <RangePicker value={range} onChange={(next) => update('range', next)} />
+      {weekly.status === 'loading' && (
+        <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading weekly summary">
+          <Skeleton className="h-36 w-full rounded-card" />
+          <Skeleton className="h-48 w-full rounded-card" />
+        </div>
+      )}
+      {weekly.status === 'error' && <LoadError title="Couldn’t load the weekly summary" onRetry={retryWeekly} />}
+      {weekly.status === 'ready' && <WeeklySection analytics={weekly.data} />}
+
+      {records.status === 'loading' && <Skeleton className="h-48 w-full rounded-card" />}
+      {records.status === 'error' && <LoadError title="Couldn’t load your records" onRetry={retryRecords} />}
+      {records.status === 'ready' && records.data.length > 0 && <ExerciseSection records={records.data} exercise={exercise} range={range} timeZone={timeZone} onSelect={(key) => update('exercise', key)} />}
+    </div>
+  )
+}
+
+type ProgressTab = 'exercise' | 'overview'
+
+/**
+ * The Progress page: Exercise progress (default, FIT-56) compares one exercise workout by workout;
+ * Overview keeps the weekly summary, records and trends (FIT-43, FIT-44). The tab is kept in the
+ * URL (`tab=overview`), from completed workouts only.
+ */
+function ProgressView() {
+  const [params, setParams] = useSearchParams()
+  const tab: ProgressTab = params.get('tab') === 'overview' ? 'overview' : 'exercise'
+  const select = (value: string) =>
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous)
+        if (value === 'overview') next.set('tab', 'overview')
+        else next.delete('tab')
+        return next
+      },
+      { replace: true },
+    )
+
   return (
     <section className="flex flex-col gap-6" aria-labelledby="page-title">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 id="page-title" className="text-h2 text-foreground">
-            Progress
-          </h1>
-          <p className="text-body-sm text-foreground-muted">From your completed workouts.</p>
-        </div>
-        {!empty && <RangePicker value={range} onChange={(next) => update('range', next)} />}
+      <header className="flex flex-col gap-1">
+        <h1 id="page-title" className="text-h2 text-foreground">
+          Progress
+        </h1>
+        <p className="text-body-sm text-foreground-muted">From your completed workouts.</p>
       </header>
-
-      {empty ? (
-        <EmptyState
-          icon={<LineChart />}
-          title="No progress to show yet"
-          description="Finish a workout and your weekly summary, records and trends appear here."
-          headingLevel="h2"
-          action={
-            <Link to={ROUTES.workouts} className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-control bg-primary px-4 text-label text-primary-foreground hover:bg-primary-hover">
-              <Dumbbell className="size-4" aria-hidden="true" /> Go to workouts
-            </Link>
-          }
-        />
-      ) : (
-        <>
-          {weekly.status === 'loading' && (
-            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading weekly summary">
-              <Skeleton className="h-36 w-full rounded-card" />
-              <Skeleton className="h-48 w-full rounded-card" />
-            </div>
-          )}
-          {weekly.status === 'error' && <LoadError title="Couldn’t load the weekly summary" onRetry={retryWeekly} />}
-          {weekly.status === 'ready' && <WeeklySection analytics={weekly.data} />}
-
-          {records.status === 'loading' && <Skeleton className="h-48 w-full rounded-card" />}
-          {records.status === 'error' && <LoadError title="Couldn’t load your records" onRetry={retryRecords} />}
-          {records.status === 'ready' && records.data.length > 0 && (
-            <ExerciseSection records={records.data} exercise={exercise} range={range} timeZone={timeZone} onSelect={(key) => update('exercise', key)} />
-          )}
-        </>
-      )}
+      <Tabs value={tab} onValueChange={select} variant="underline" className="gap-6">
+        <TabsList aria-label="Progress views">
+          <TabsTrigger value="exercise">Exercise progress</TabsTrigger>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+        </TabsList>
+        <TabsContent value="exercise">{tab === 'exercise' && <ExerciseComparisonView />}</TabsContent>
+        <TabsContent value="overview">{tab === 'overview' && <OverviewTab />}</TabsContent>
+      </Tabs>
     </section>
   )
 }
