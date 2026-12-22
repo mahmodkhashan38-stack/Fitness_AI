@@ -123,3 +123,15 @@ export function splitSets(workouts: readonly Pick<ComparisonWorkout, 'sets'>[]):
 
 /** The calendar day of an instant on this device ("3 Dec 2026"). */
 export const formatDay = (iso: string) => new Intl.DateTimeFormat(APP_LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso))
+
+/** An axis label in short lines (about 10 characters), a parenthesis kept whole: "Working weight (per side)" → 3 lines. */
+export function labelLines(label: string): string[] {
+  const words = label.match(/\([^)]*\)|\S+/g) ?? [label]
+  const lines: string[] = []
+  for (const word of words) {
+    const last = lines.at(-1)
+    if (last !== undefined && `${last} ${word}`.length <= 10) lines[lines.length - 1] = `${last} ${word}`
+    else lines.push(word)
+  }
+  return lines
+}

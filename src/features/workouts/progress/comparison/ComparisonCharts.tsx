@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { METRIC_STYLE, type ChartMetric, type RadarAxis } from '@/features/workouts/progress/comparison/comparison-format'
+import { labelLines, METRIC_STYLE, type ChartMetric, type RadarAxis } from '@/features/workouts/progress/comparison/comparison-format'
 import { cn } from '@/utils/cn'
 
 /**
@@ -240,6 +240,10 @@ export interface RadarChartProps {
 }
 
 /** Earliest (dashed, neutral) against latest (lime) on each axis; each axis is scaled to the larger value = edge. */
+const LINE = 12
+const PAD_X = 44
+const PAD_Y = 18
+
 export function RadarChart({ title, axes, earliestLabel, latestLabel, format }: RadarChartProps) {
   const titleId = useId()
   const size = 240
@@ -254,19 +258,27 @@ export function RadarChart({ title, axes, earliestLabel, latestLabel, format }: 
 
   return (
     <figure className="flex flex-col items-center gap-3">
-      <svg role="img" aria-labelledby={titleId} viewBox={`0 0 ${size} ${size}`} className="h-auto w-full max-w-xs overflow-visible">
+      {/* The view box leaves room for the axis labels on every side, so nothing is clipped on a narrow phone. */}
+      <svg role="img" aria-labelledby={titleId} viewBox={`${-PAD_X} ${-PAD_Y} ${size + 2 * PAD_X} ${size + 2 * PAD_Y}`} className="h-auto w-full max-w-sm">
         <title id={titleId}>{`${title}. ${earliestLabel}: ${describe('earliest', 'rawEarliest')}. ${latestLabel}: ${describe('latest', 'rawLatest')}.`}</title>
         {[25, 50, 75, 100].map((ring) => (
           <polygon key={ring} points={axes.map((_, index) => point(index, ring).join(',')).join(' ')} fill="none" className="stroke-border" strokeWidth={1} />
         ))}
         {axes.map((axis, index) => {
           const [ax, ay] = point(index, 100)
-          const [lx, ly] = point(index, 124)
+          const [lx, ly] = point(index, 118)
+          const lines = labelLines(axis.label)
+          // Above the chart the block ends at the axis, below it starts there, beside it is centred on it.
+          const firstY = ly < center - 4 ? ly - (lines.length - 1) * LINE : ly > center + 4 ? ly : ly - ((lines.length - 1) * LINE) / 2
           return (
             <g key={axis.metric}>
               <line x1={center} y1={center} x2={ax} y2={ay} className="stroke-border" strokeWidth={1} />
-              <text x={lx} y={ly} textAnchor={Math.abs(lx - center) < 4 ? 'middle' : lx > center ? 'start' : 'end'} dominantBaseline="middle" className="fill-foreground-muted text-[10px]">
-                {axis.label}
+              <text textAnchor={Math.abs(lx - center) < 4 ? 'middle' : lx > center ? 'start' : 'end'} dominantBaseline="middle" className="fill-foreground-muted text-[11px]">
+                {lines.map((line, n) => (
+                  <tspan key={line} x={lx} y={firstY + n * LINE}>
+                    {line}
+                  </tspan>
+                ))}
               </text>
             </g>
           )

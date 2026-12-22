@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   availableMetrics,
+  labelLines,
   changeTone,
   formatPercentChange,
   formatSameWeightReps,
@@ -78,5 +79,13 @@ describe('sets', () => {
     expect(split.workingRows).toBe(2)
     expect(split.warmups.map((sets) => sets.length)).toEqual([1, 0])
     expect(split.working[1]).toEqual([{ type: 'normal', weightKg: 82.5, reps: 6, e1rmKg: 99 }])
+  })
+})
+
+describe('radar axis labels', () => {
+  it('wrap at about 10 characters and keep a parenthesis whole', () => {
+    expect(labelLines('Volume')).toEqual(['Volume'])
+    expect(labelLines('Estimated 1RM')).toEqual(['Estimated', '1RM'])
+    expect(labelLines('Working weight (per side)')).toEqual(['Working', 'weight', '(per side)'])
   })
 })
