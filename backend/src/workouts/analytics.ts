@@ -175,21 +175,33 @@ const NO_FLAGS: RecordFlags = { maxWeightKg: false, maxReps: false, volumeKg: fa
 
 const positiveOrNull = (value: number | null | undefined) => (typeof value === 'number' && value > 0 ? value : null)
 
-function pointOf(source: ExerciseSessionSource): Omit<ExercisePoint, 'newRecords'> {
-  const s = source.summary
+export type WorkingMetrics = Pick<ExercisePoint, 'completedSets' | 'reps' | 'totalReps' | 'maxWeightKg' | 'maxReps' | 'volumeKg' | 'bestE1rmKg'>
+
+/**
+ * One workout's working-set figures of an exercise, from its stored summary: counts are true zeros;
+ * strength values without data are null ("no data"), never 0 kg; the estimated 1RM only for external
+ * load (FIT-43; reused by the exercise comparison, FIT-55).
+ */
+export function workingMetrics(loadType: LoadType, s: ExerciseSessionSource['summary']): WorkingMetrics {
   const hasWorkingSets = s.completedSets > 0
   return {
-    sessionId: source.sessionId,
-    startedAt: source.startedAt.toISOString(),
-    localStartDate: source.localStartDate,
-    routineName: source.routineName,
     completedSets: s.completedSets,
     reps: hasWorkingSets ? s.reps : null,
     totalReps: hasWorkingSets ? s.totalReps : null,
     maxWeightKg: positiveOrNull(s.maxWeightKg),
     maxReps: hasWorkingSets ? s.maxReps : null,
     volumeKg: positiveOrNull(s.volumeKg),
-    bestE1rmKg: source.loadType === 'external' ? positiveOrNull(s.bestE1rmKg) : null,
+    bestE1rmKg: loadType === 'external' ? positiveOrNull(s.bestE1rmKg) : null,
+  }
+}
+
+function pointOf(source: ExerciseSessionSource): Omit<ExercisePoint, 'newRecords'> {
+  return {
+    sessionId: source.sessionId,
+    startedAt: source.startedAt.toISOString(),
+    localStartDate: source.localStartDate,
+    routineName: source.routineName,
+    ...workingMetrics(source.loadType, source.summary),
   }
 }
 
