@@ -111,6 +111,14 @@ Before merging, write down in the Jira comment for the stage:
 Get the product owner's explicit approval for this stage, then click "Create a merge commit" (or
 `gh pr merge "$CUR" --merge`). Don't delete the branch until stage 7 is verified.
 
+Merge only through `release-stage.ps1` (it records the rollback targets first). If a pull request was merged
+outside the script (for example with GitHub's merge button), the next run stops with "already merged" (before
+Stage 10's fix: "main differs from the previous stage"). Then run the stage once with `-AfterMerge`: it never
+pushes or merges; it proves that `origin/main` is exactly that pull request's merge of the verified release commit,
+with the stage's tree, on top of the previous stage, with all 3 required checks passed; it asks for the rollback
+targets as they were **before** the merge (Render: the deploy live before it; Cloudflare, for a frontend stage: the
+version active before it) and then confirms the deployment and production health like a normal release.
+
 ### 6. Wait for the deployment
 
 - **Every stage:** Cloudflare Workers Builds builds and deploys `main`. Wait until the new version is active (the
