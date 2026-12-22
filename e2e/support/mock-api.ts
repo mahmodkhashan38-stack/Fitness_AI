@@ -413,6 +413,8 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
     if ((url.pathname.startsWith(sessionsPath) || analytics) && account) {
       const pageClock = 'evaluate' in page ? await page.evaluate(() => Date.now()).catch(() => Date.now()) : Date.now()
       const serverNow = new Date(pageClock).toISOString()
+      // A sign-out can finish while the page clock is read; the real API then answers 401 too.
+      if (!account) return json(route, 401, { error: { code: 'UNAUTHENTICATED', message: 'Log in to continue.' } })
       // ---- History (FIT-42), records and progress (FIT-43), weekly analytics (FIT-44) ----
       const completedList = (account.completedSessions ?? []).map((entry) => (entry.summary ? entry : summarize(entry)))
       if (call === `GET ${sessionsPath}` && url.searchParams.get('status') === 'completed') {
