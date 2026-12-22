@@ -156,7 +156,7 @@ function ExerciseComparisonView() {
         ) : comparison.status === 'error' ? (
           <LoadProblem error={comparison.error} what="this comparison" onRetry={retryComparison} />
         ) : comparison.data.workouts.length === 0 ? (
-          <p className="rounded-card border border-border bg-surface p-4 text-body-sm text-foreground-muted">
+          <p className="rounded-card border border-border bg-surface p-4 text-body-sm break-words text-foreground-muted">
             No completed workouts of {exercise?.name} in {routine.name} yet. Finish a workout with it and the comparison appears here.
           </p>
         ) : (

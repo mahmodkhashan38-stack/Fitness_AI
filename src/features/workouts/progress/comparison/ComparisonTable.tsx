@@ -84,7 +84,20 @@ function ComparisonTable({ comparison }: { comparison: ExerciseComparison }) {
         </h3>
         <p className="text-caption text-foreground-muted">Oldest on the left, latest highlighted on the right. Working sets are numbered in the order they were done; set numbers aren’t matched across workouts.</p>
       </div>
-      <div role="region" aria-label="Comparison table (scrolls sideways)" tabIndex={0} className="focus-ring relative overflow-x-auto rounded-card border border-border bg-surface">
+      {/*
+        Scrolls sideways inside its own box (relative: visually hidden text stays inside it). Browsers
+        leave a partly visible link where it is when it takes focus, so a focused date is scrolled fully
+        into view, clear of the sticky first column (scroll-padding-left = its width).
+      */}
+      <div
+        role="region"
+        aria-label="Comparison table (scrolls sideways)"
+        tabIndex={0}
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }}
+        className="focus-ring relative scroll-pl-28 overflow-x-auto rounded-card border border-border bg-surface sm:scroll-pl-44"
+      >
         <table className="w-full border-separate border-spacing-0 text-left">
           <caption className="sr-only">
             {exercise.name}: the last {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'}, oldest first. Changes compare each workout with the previous one of this routine.

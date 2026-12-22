@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { comparisonAnswers } from './support/comparison-fixtures'
 import { ACCOUNTS, completedWorkout, mockApi, sampleRoutine, startedSession, type MockAccount } from './support/mock-api'
 
 /**
@@ -17,6 +18,7 @@ const account = (): MockAccount => ({
   routines: [routine],
   completedSessions: [completedWorkout(routine, STARTED)],
   activeSession: startedSession(routine, '2026-11-26T11:30:00.000Z'),
+  exerciseComparison: comparisonAnswers,
 })
 
 interface Stop {
@@ -64,7 +66,9 @@ async function walk(page: Page, key: 'Tab' | 'Shift+Tab'): Promise<Stop[]> {
         return (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== 'none'
       }
       const name = (focused.getAttribute('aria-label') ?? focused.textContent ?? focused.tagName).trim().replace(/\s+/g, ' ').slice(0, 40) || focused.tagName
-      return { name, tag: focused.tagName, covered, ring: ringed(shown) || [...shown.querySelectorAll('*')].some(ringed) }
+      // A focusable container taller than most of the screen (a tab panel) can't fit: some of it in view is enough.
+      const tall = rect.height > window.innerHeight * 0.6
+      return { name, tag: tall ? 'TALL' : focused.tagName, covered, ring: ringed(shown) || [...shown.querySelectorAll('*')].some(ringed) }
     })
     if (stop === 'seen') break
     if (stop) stops.push(stop)
@@ -78,7 +82,7 @@ async function expectFocusAlwaysVisible(page: Page) {
     expect(stops.length, `${key}: focus stops`).toBeGreaterThan(5)
     // Partly under a bar is allowed by 2.4.11; entirely hidden is not. Ours: not even half hidden, except a
     // text area, which the browser scrolls only as far as its caret line (it must not be entirely hidden).
-    expect(stops.filter((stop) => stop.covered >= (stop.tag === 'TEXTAREA' ? 5 : 3)).map((stop) => `${stop.name} (${stop.covered}/5)`), `${key}: focus hidden`).toEqual([])
+    expect(stops.filter((stop) => stop.covered >= (stop.tag === 'TEXTAREA' || stop.tag === 'TALL' ? 5 : 3)).map((stop) => `${stop.name} (${stop.covered}/5)`), `${key}: focus hidden`).toEqual([])
     expect(stops.filter((stop) => !stop.ring).map((stop) => stop.name), `${key}: no focus ring`).toEqual([])
   }
 }
@@ -114,6 +118,12 @@ test.describe('keyboard focus', () => {
 
     await page.goto(`/workouts/${routine.id}/edit`)
     await expect(page.getByLabel('Routine name')).toHaveValue('Push Day')
+    await expectFocusAlwaysVisible(page)
+  })
+
+  test('exercise progress (FIT-56): six workout columns, the sticky metric column never covers a focused date', async ({ page }) => {
+    await page.goto('/progress?workouts=6')
+    await expect(page.getByRole('heading', { name: 'Workout by workout' })).toBeVisible()
     await expectFocusAlwaysVisible(page)
   })
 })
