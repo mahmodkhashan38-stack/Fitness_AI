@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ACCOUNTS, completedWorkout, LONG_EMAIL, LONG_NAME, mockApi, sampleRoutine, type MockAccount } from './support/mock-api'
+import { comparisonAnswers } from './support/comparison-fixtures'
 
 /**
  * Horizontal-overflow regression tests: no page or state may be wider than the viewport.
@@ -108,11 +109,22 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'progress with data and the data tables open',
     account: withWorkouts,
-    path: '/progress?range=all&exercise=catalog%3Achest.barbell-bench-press',
+    path: '/progress?tab=overview&range=all&exercise=catalog%3Achest.barbell-bench-press',
     ready: async (page) => {
       await expect(page.getByText('Recent workouts')).toBeVisible()
       for (const toggle of await page.getByText('Show data').all()) await toggle.click()
       await page.getByText(/^All personal records/).click()
+    },
+  },
+
+  {
+    // FIT-56: six workout columns; the table scrolls inside its own box, never the page.
+    name: 'exercise progress: six workouts, every chart data table open',
+    account: { ...ACCOUNTS.standard, exerciseComparison: comparisonAnswers },
+    path: '/progress?workouts=6',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Workout by workout' })).toBeVisible()
+      await page.getByText('Show data').click()
     },
   },
 

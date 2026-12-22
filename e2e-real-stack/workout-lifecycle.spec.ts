@@ -179,9 +179,9 @@ test('register, plan, train (online and offline), review history and progress, d
     await expect(bench.getByRole('row').nth(2)).toContainText('Untimed')
     await axe(page)
 
-    await page.goto('/progress?exercise=catalog%3Achest.barbell-bench-press')
+    await page.goto('/progress?tab=overview&exercise=catalog%3Achest.barbell-bench-press')
     await expect(page.getByRole('heading', { name: 'This week (so far)' })).toBeVisible()
-    const exercises = page.getByRole('region', { name: 'Exercise progress' })
+    const exercises = page.getByRole('region', { name: 'Records and trends' })
     await expect(exercises.getByRole('term').filter({ hasText: /^Heaviest weight$/ }).locator('xpath=..')).toContainText('50 kg')
     await axe(page)
   })
@@ -195,8 +195,8 @@ test('register, plan, train (online and offline), review history and progress, d
     await expect(page.getByRole('list', { name: 'Completed workouts' }).getByRole('article')).toHaveCount(1)
     expect(await db.count('workoutsessions', userId, { status: 'completed' })).toBe(1)
 
-    await page.goto('/progress?exercise=catalog%3Achest.barbell-bench-press')
-    const exercises = page.getByRole('region', { name: 'Exercise progress' })
+    await page.goto('/progress?tab=overview&exercise=catalog%3Achest.barbell-bench-press')
+    const exercises = page.getByRole('region', { name: 'Records and trends' })
     await expect(exercises.getByRole('term').filter({ hasText: /^Heaviest weight$/ }).locator('xpath=..')).toContainText('40 kg')
     await expect(page.getByRole('region', { name: 'Weekly summary' })).toContainText(/Workouts\s*1/)
   })

@@ -50,7 +50,7 @@ async function axe(page: Page) {
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Add exercises' })
 const benchSets = (page: Page) => page.getByRole('list', { name: 'Sets of Barbell Bench Press' }).getByRole('listitem')
 const heaviest = (page: Page) =>
-  page.getByRole('region', { name: 'Exercise progress' }).getByRole('term').filter({ hasText: /^Heaviest weight$/ }).locator('xpath=..')
+  page.getByRole('region', { name: 'Records and trends' }).getByRole('term').filter({ hasText: /^Heaviest weight$/ }).locator('xpath=..')
 const clock = (date: Date) => date.toISOString().slice(11, 19)
 
 async function train(page: Page, weight: string) {
@@ -81,7 +81,7 @@ async function saveEdit(page: Page) {
 }
 
 async function expectHeaviest(page: Page, weight: string) {
-  await page.goto('/progress?exercise=catalog%3Achest.barbell-bench-press')
+  await page.goto('/progress?tab=overview&exercise=catalog%3Achest.barbell-bench-press')
   await expect(heaviest(page)).toContainText(weight)
 }
 
@@ -191,7 +191,7 @@ test('correct finished workouts: records move to the next best, times change the
   await test.step('history and weekly analytics still count two workouts; the record stays 45 kg', async () => {
     await page.goto('/workouts?tab=history')
     await expect(page.getByRole('list', { name: 'Completed workouts' }).getByRole('article')).toHaveCount(2)
-    await page.goto('/progress?exercise=catalog%3Achest.barbell-bench-press')
+    await page.goto('/progress?tab=overview&exercise=catalog%3Achest.barbell-bench-press')
     await expect(page.getByRole('region', { name: 'Weekly summary' })).toContainText(/Workouts\s*2/)
     await expect(heaviest(page)).toContainText('45 kg')
     await axe(page)

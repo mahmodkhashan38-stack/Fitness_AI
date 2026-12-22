@@ -8,6 +8,7 @@ import { getCatalogExercise } from '@/constants/exercise-catalog'
 import type { CustomExercise } from '@/types/custom-exercise'
 import type { PlannedSet, RoutineExercise, RoutineInput, WorkoutRoutine } from '@/types/workout-routine'
 import type { AutosaveInput, ExerciseContext, SessionExercise, WorkoutSession } from '@/types/workout-session'
+import type { ComparisonOptionRoutine, ExerciseComparison } from '@/types/exercise-comparison'
 import { currentWeekIn, exerciseSeries, exerciseWeekRows, historyItem, rangeWeeks, recordList, summarize, weeklyRows } from './mock-analytics'
 
 /**
@@ -38,6 +39,11 @@ export interface MockAccount {
   /** FIT-39 workouts: the active one and the completed ones (newest first). */
   activeSession?: WorkoutSession | null
   completedSessions?: WorkoutSession[]
+  /**
+   * FIT-55 exercise comparison: fixed answers by `<exerciseKey>|<workouts>` (plain data; the real
+   * calculation is covered by the backend and real-stack tests).
+   */
+  exerciseComparison?: { options: ComparisonOptionRoutine[]; answers: Record<string, ExerciseComparison> }
 }
 
 export const CURRENT_PASSWORD = 'correct horse battery staple'
@@ -394,6 +400,12 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
         account = { ...account, routines: [updated, ...routines.filter((entry) => entry !== found)] }
         return json(route, 200, updated)
       }
+    }
+    // ---- Exercise comparison (FIT-55) ----
+    if (account && request.method() === 'GET' && url.pathname === '/api/users/me/exercise-comparison/options') return json(route, 200, { routines: account.exerciseComparison?.options ?? [] })
+    if (account && request.method() === 'GET' && url.pathname === '/api/users/me/exercise-comparison') {
+      const answer = account.exerciseComparison?.answers[`${url.searchParams.get('exerciseKey')}|${url.searchParams.get('workouts')}`]
+      return answer ? json(route, 200, answer) : json(route, 404, { error: { code: 'ROUTINE_NOT_FOUND', message: 'x' } })
     }
     // ---- Workout sessions (FIT-39). serverNow follows the page's clock, so mocked clocks stay in step. ----
     const sessionsPath = '/api/users/me/workout-sessions'
