@@ -103,6 +103,23 @@ dash patterns and a legend so colour is never the only cue.
 - The frontend released before the backend shows the error state with Retry on Exercise progress; Overview keeps
   working (old endpoints). That is why the backend goes first.
 
+## 5b. Performance (measured before release)
+
+Isolated benchmark (in-memory MongoDB 8, local Node; 2 users × 4 and 8 years, 4 workouts a week, 6 exercises each;
+the API process in the same machine). Times are end to end per request, median / p95.
+
+| History | options | comparison (2 / 3 / 6) | payload | Node-side work per comparison request |
+|---|---|---|---|---|
+| 4 years (832 workouts) | 56 / 65 ms | 20–22 / 23–31 ms | 2.4 / 3.2 / 5.7 KB | ~6 MB short-lived heap |
+| 8 years (1,664 workouts) | 111 / 140 ms | 29–34 / 38–54 ms | 2.4 / 3.2 / 5.8 KB | ~12 MB short-lived heap |
+
+- Query plans: the comparison uses the `completed_by_exercise` index (`userId, exercises.exerciseKey,
+  localStartDate`) and reads only workouts with the exercise (278 of 832); options use `history_by_local_date` and
+  read the user's completed workouts once per aggregation (two). No collection scans; no other user's documents.
+- Memory: no growth over 300 requests (heap 42 → 39 MB after GC); the per-request heap is freed. Render's 512 MB
+  leaves ample room; the free plan's shared CPU makes requests several times slower than measured here, in line
+  with the existing Progress endpoints (exercise progress measured at 15 / 25 ms on the same data).
+
 ## 6. Manual QA checklist (production, after Stage 11)
 
 Windows Chrome, iPhone Safari, iPhone PWA (Android stays with FIT-53, not verified).
@@ -118,6 +135,8 @@ Windows Chrome, iPhone Safari, iPhone PWA (Android stays with FIT-53, not verifi
 8. Each chart type: tooltip on tap/focus, "Show data" table; toggle lines on and off.
 9. Airplane mode → offline message and Retry; back online → Retry loads.
 10. Light and dark themes readable; VoiceOver reads the table's "none" for empty cells.
+11. An exercise's very first workout shows "Initial record" (no trophy), never "New"; the Radar chart's axis labels
+    are fully visible on the phone.
 
 ## 7. Release plan (backend first)
 
@@ -126,12 +145,20 @@ Same procedure as Stages 1–9 (`docs/workout-release-procedure.md`) with `relea
 
 | Stage | Branch | Tree | Deploys | Contents |
 |---|---|---|---|---|
-| 10 | `release/10-fit-54-backend` | tree of `ec5dd11` | API (app identical) | FIT-55 endpoints |
+| 10 | `release/10-fit-54-backend` (= commit `1cfb606`) | `fb652de` | API (app identical) | FIT-55 endpoints and the Initial record |
 | 11 | `release/11-fit-54-frontend` | tree of the final `fit-54-exercise-progress` commit | App | FIT-56–58 screens, tests, docs |
 
-1. Stage 10: `-Stage 10 -DryRun`, then `-Stage 10 -PrepareOnly`, then (after approval) `-Stage 10`. Verify:
-   `/api/health` 200, both new endpoints `401` without a session and `200` signed in, app assets unchanged.
-2. Stage 11 only after Stage 10 passed in production: same three runs; then the checklist in section 6.
+1. Stage 10: `-Stage 10 -DryRun`, then `-Stage 10 -PrepareOnly`, then (after approval) `-Stage 10`. Then the
+   production checks with the dedicated test account (41 checks, test data deleted at the end):
+   `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\fitness-verify\verify.ps1" -Stage 10`.
+   It confirms the app is unchanged, the endpoints are live and protected, the server's figures for three test
+   workouts (Initial record included), a FIT-52 correction and deletion, and a renamed and a deleted routine.
+2. Stage 11 only after Stage 10 passed in production: same three runs, then `verify.ps1 -Stage 11` (34 checks: the tab,
+   table, Initial record, periods, all four charts with data tables, 360 px layout, a FIT-52 correction and an
+   in-app deletion, Overview; screenshots go to `Desktop\fitness-ai-release`), then the checklist in section 6.
+3. Both verification modules were run against an isolated local real stack before release: Stage 10 against the
+   Stage 10 tree (previous app + new API) 41/41, Stage 11 against the final tree 34/34, and Stage 11 refuses to run
+   on the previous app.
 
 ### Rollback
 

@@ -43,7 +43,7 @@ Required checks (exact names):
 | 7 | `release/7-fit-42-45-frontend` | `release/6-fit-42-45-backend` | = `fit-45-release-readiness` tree | App | feat(web): history and progress screens; real-stack tests; release docs (FIT-42–45) |
 | 8 | `release/8-fit-52-backend` | `release/7-fit-42-45-frontend` | `715cef7` | API (app identical) | feat(api): correct finished workouts and recorded set times and types (FIT-52) |
 | 9 | `release/9-fit-52-frontend` | `release/8-fit-52-backend` | = `fit-52-workout-editing` tree | App | feat(web): edit finished workouts, set-time corrections, focus not obscured (FIT-52) |
-| 10 | `release/10-fit-54-backend` | `release/9-fit-52-frontend` | tree of `ec5dd11` | API (app identical) | feat(api): exercise comparison across a routine's latest workouts (FIT-55) |
+| 10 | `release/10-fit-54-backend` | `release/9-fit-52-frontend` | `fb652de` (commit `1cfb606`) | API (app identical) | feat(api): exercise comparison across a routine's latest workouts (FIT-55) |
 | 11 | `release/11-fit-54-frontend` | `release/10-fit-54-backend` | = `fit-54-exercise-progress` tree | App | feat(web): Exercise progress tab, comparison table and charts (FIT-54) |
 
 Stages 8 and 9 (FIT-52) follow the same steps; details, compatibility and rollback in
