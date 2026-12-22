@@ -22,6 +22,9 @@ test.afterAll(async () => {
 })
 test.use({ timezoneId: 'UTC' })
 test.setTimeout(180_000)
+// One registration per run: the API allows 5 registrations an hour per IP, and every real-stack test shares
+// one IP (lifecycle and editing register once per project). The figures are theme-independent; the layout of
+// this page is covered in every project by e2e/exercise-progress.spec.ts and the overflow and focus walks.
 
 async function call(page: Page, method: string, path: string, data?: unknown): Promise<APIResponse> {
   return page.request.fetch(`${APP_URL}/api${path}`, { method, data, headers: { Origin: APP_URL } })
@@ -75,6 +78,7 @@ const cells = async (page: Page, label: string, which: 'first' | 'last' = 'first
 }
 
 test('compare a routine’s latest workouts with the server’s figures; edits, deletions and renames show at once', async ({ page }, info) => {
+  test.skip(info.project.name !== 'real-mobile-light', 'one registration per run (see above); the server figures are theme- and viewport-independent')
   const email = `fit54-${info.project.name}-${Date.now()}@example.com`
   expect(
     (
