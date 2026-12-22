@@ -125,14 +125,28 @@ describe('buildComparison', () => {
     expect(result.workouts[0]!.records.maxWeightKg).toBeNull()
   })
 
-  it('records: new when above every earlier workout, tie when equal, none for the very first workout or a lower value', () => {
+  it('records: initial for the first workout (the baseline), new above every earlier workout, tie when equal, none for a lower value', () => {
     const history = [workout(1, [[80, 8]]), workout(2, [[85, 6]]), workout(3, [[85, 6]]), workout(4, [[82.5, 10]])]
     const result = buildComparison(history, { relevant: inRoutine('r1'), workouts: 6 })
-    expect(result.workouts.map((w) => w.records.maxWeightKg)).toEqual([null, 'new', 'tie', null])
-    expect(result.workouts.map((w) => w.records.volumeKg)).toEqual([null, null, null, 'new'])
+    expect(result.workouts.map((w) => w.records.maxWeightKg)).toEqual(['initial', 'new', 'tie', null])
+    expect(result.workouts.map((w) => w.records.volumeKg)).toEqual(['initial', null, null, 'new'])
     // e1RM: 80×8 = 101.3; 85×6 = 102; 102 tie; 82.5×10 = 110 new.
-    expect(result.workouts.map((w) => w.records.bestE1rmKg)).toEqual([null, 'new', 'tie', 'new'])
+    expect(result.workouts.map((w) => w.records.bestE1rmKg)).toEqual(['initial', 'new', 'tie', 'new'])
+    // The baseline is not a repetition record either.
+    expect(result.workouts[0]!.records.repsAtWeight).toEqual([])
     expect(result.records).toMatchObject({ maxWeightKg: { value: 85, sessionId: 's2' }, bestE1rmKg: { value: 110, sessionId: 's4' }, maxVolumeKg: { value: 825, sessionId: 's4' } })
+  })
+
+  it('initial record: only for the first workout with a value in the whole history, also from another routine', () => {
+    const elsewhere = workout(1, [[70, 8]], { routineId: 'r2' })
+    const result = buildComparison([elsewhere, workout(2, [[60, 8]]), workout(3, [[75, 5]])], { relevant: inRoutine('r1'), workouts: 6 })
+    // r1's first workout is not the exercise's first: 60 kg is below the 70 kg done in r2 — no record, no baseline.
+    expect(result.workouts.map((w) => w.records.maxWeightKg)).toEqual([null, 'new'])
+    const pushUps = (n: number, sets: SetSpec[]) => workout(n, sets, { loadType: 'bodyweight', name: 'Push-up' })
+    const bodyweight = buildComparison([pushUps(1, [[null, 15]]), pushUps(2, [[10, 8]]), pushUps(3, [[10, 8]])], { relevant: inRoutine('r1'), workouts: 6 })
+    // No added weight in the first workout: the first workout with added weight is the baseline.
+    expect(bodyweight.workouts.map((w) => w.records.maxWeightKg)).toEqual([null, 'initial', 'tie'])
+    expect(bodyweight.workouts.map((w) => w.records.bestE1rmKg)).toEqual([null, null, null])
   })
 
   it('repetition records count only at the same weight; more reps at a lower weight is no record', () => {

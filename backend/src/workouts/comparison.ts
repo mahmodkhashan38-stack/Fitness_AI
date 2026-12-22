@@ -10,7 +10,9 @@
  *   previous workout with the exercise (also when that one is before the window).
  * - Records are exercise-level: worked out over the whole history of the exercise in every routine,
  *   with the same convention (load type + loading, FIT-31). A value above every earlier workout is a
- *   new record, an equal one a tie; the very first workout sets none (there is nothing to beat yet).
+ *   new record, an equal one a tie. The first workout with a value is the initial record: the
+ *   baseline, never shown as an improvement. Repetition records start at the second workout with a
+ *   weight (the first one at a weight is a baseline, not a record).
  * - Repetition records and changes count only at exactly the same weight: more reps at a lower
  *   weight is not a repetition improvement.
  * - Percent changes need a positive baseline; otherwise they are null, never Infinity or NaN.
@@ -41,7 +43,8 @@ export interface ComparisonWorkoutSource {
   summary: ExerciseSessionSource['summary']
 }
 
-export type RecordStatus = 'new' | 'tie' | null
+/** 'initial': the first workout with a value (the baseline, not an improvement). */
+export type RecordStatus = 'new' | 'tie' | 'initial' | null
 
 export interface ComparisonMetrics {
   /** Heaviest working-set weight with ≥ 1 rep (bodyweight: added weight); null without one. */
@@ -81,7 +84,7 @@ export interface ComparisonWorkout {
   sets: (ComparisonSetSource & { e1rmKg: number | null })[]
   metrics: ComparisonMetrics
   changes: ComparisonChanges
-  records: { maxWeightKg: RecordStatus; bestE1rmKg: RecordStatus; volumeKg: RecordStatus; repsAtWeight: { weightKg: number | null; reps: number; status: Exclude<RecordStatus, null> }[] }
+  records: { maxWeightKg: RecordStatus; bestE1rmKg: RecordStatus; volumeKg: RecordStatus; repsAtWeight: { weightKg: number | null; reps: number; status: 'new' | 'tie' }[] }
 }
 
 export interface RecordValue {
@@ -145,7 +148,7 @@ const chronological = (a: ComparisonWorkoutSource, b: ComparisonWorkoutSource) =
 
 const convention = (source: ComparisonWorkoutSource) => `${source.loadType}/${source.loading}`
 
-const statusOf = (value: number | null, best: number | null): RecordStatus => (value === null || best === null ? null : value > best ? 'new' : value === best ? 'tie' : null)
+const statusOf = (value: number | null, best: number | null): RecordStatus => (value === null ? null : best === null ? 'initial' : value > best ? 'new' : value === best ? 'tie' : null)
 
 function metricsOf(source: ComparisonWorkoutSource): ComparisonMetrics {
   const { maxWeightKg, completedSets, totalReps, volumeKg, bestE1rmKg } = workingMetrics(source.loadType, source.summary)
@@ -177,7 +180,8 @@ export function buildComparison(history: readonly ComparisonWorkoutSource[], { r
       bestE1rmKg: statusOf(metrics.bestE1rmKg, best.bestE1rmKg?.value ?? null),
       volumeKg: statusOf(metrics.volumeKg, best.maxVolumeKg?.value ?? null),
       repsAtWeight: [...repsNow].flatMap(([key, reps]) => {
-        const status = statusOf(reps, repsBest.get(key) ?? null)
+        const before = repsBest.get(key)
+        const status = before === undefined ? null : reps > before ? 'new' : reps === before ? 'tie' : null
         return status ? [{ weightKg: weightOf(key), reps, status }] : []
       }),
     })
