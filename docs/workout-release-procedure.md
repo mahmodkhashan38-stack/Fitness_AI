@@ -43,9 +43,11 @@ Required checks (exact names):
 | 7 | `release/7-fit-42-45-frontend` | `release/6-fit-42-45-backend` | = `fit-45-release-readiness` tree | App | feat(web): history and progress screens; real-stack tests; release docs (FIT-42–45) |
 | 8 | `release/8-fit-52-backend` | `release/7-fit-42-45-frontend` | `715cef7` | API (app identical) | feat(api): correct finished workouts and recorded set times and types (FIT-52) |
 | 9 | `release/9-fit-52-frontend` | `release/8-fit-52-backend` | = `fit-52-workout-editing` tree | App | feat(web): edit finished workouts, set-time corrections, focus not obscured (FIT-52) |
+| 10 | `release/10-fit-54-backend` | `release/9-fit-52-frontend` | `fb652de` (commit `1cfb606`) | API (app identical) | feat(api): exercise comparison across a routine's latest workouts (FIT-55) |
+| 11 | `release/11-fit-54-frontend` | `release/10-fit-54-backend` | = `fit-54-exercise-progress` tree | App | feat(web): Exercise progress tab, comparison table and charts (FIT-54) |
 
 Stages 8 and 9 (FIT-52) follow the same steps; details, compatibility and rollback in
-`docs/fit-52-workout-editing.md`.
+`docs/fit-52-workout-editing.md`. Stages 10 and 11 (FIT-54): `docs/exercise-progress.md`.
 
 Production:
 - app (Cloudflare Workers): `https://fitness-ai.mhmod-2004-2006.workers.dev`
@@ -108,6 +110,14 @@ Before merging, write down in the Jira comment for the stage:
 
 Get the product owner's explicit approval for this stage, then click "Create a merge commit" (or
 `gh pr merge "$CUR" --merge`). Don't delete the branch until stage 7 is verified.
+
+Merge only through `release-stage.ps1` (it records the rollback targets first). If a pull request was merged
+outside the script (for example with GitHub's merge button), the next run stops with "already merged" (before
+Stage 10's fix: "main differs from the previous stage"). Then run the stage once with `-AfterMerge`: it never
+pushes or merges; it proves that `origin/main` is exactly that pull request's merge of the verified release commit,
+with the stage's tree, on top of the previous stage, with all 3 required checks passed; it asks for the rollback
+targets as they were **before** the merge (Render: the deploy live before it; Cloudflare, for a frontend stage: the
+version active before it) and then confirms the deployment and production health like a normal release.
 
 ### 6. Wait for the deployment
 
@@ -172,6 +182,8 @@ targets. Transition only after the stage is verified in production.
 | 7 | FIT-42, FIT-43, FIT-44 → Done; FIT-45 → Done after the whole device checklist passes and no High or Highest bug is open; then the epic FIT-29 → Done. |
 | 8 | FIT-52: comment "API live" with the `verify.ps1 -Stage 8` result (stays In Progress). |
 | 9 | FIT-52 → Done after `verify.ps1 -Stage 9` and the FIT-52 device checklist pass; Android stays with FIT-53. |
+| 10 | FIT-55: comment "API live" (stays In Progress until Stage 11 is verified). |
+| 11 | FIT-55–58 → Done after production verification and the checklist in `docs/exercise-progress.md` section 6; then the epic FIT-54. Android stays with FIT-53. |
 
 ### After stage 7
 

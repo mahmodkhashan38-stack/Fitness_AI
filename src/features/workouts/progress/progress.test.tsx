@@ -148,10 +148,10 @@ function renderProgress(path = '/progress') {
   return router
 }
 
-describe('Progress page (FIT-43, FIT-44)', () => {
+describe('Progress page, Overview tab (FIT-43, FIT-44)', () => {
   it('without completed workouts shows one empty state, never zero records', async () => {
     stubApi((url) => (url.pathname.endsWith('/personal-records') ? { records: [] } : weekly('12', [week('2026-11-23', { partial: true })])))
-    renderProgress()
+    renderProgress('/progress?tab=overview')
     expect(await screen.findByRole('heading', { name: 'No progress to show yet' })).toBeTruthy()
     expect(screen.queryByText(/0 kg/)).toBeNull()
   })
@@ -168,7 +168,7 @@ describe('Progress page (FIT-43, FIT-44)', () => {
       if (url.pathname.endsWith('/weekly')) return { ...pullupWeekly, exerciseKey: 'catalog:bench', name: 'Bench Press' }
       return { ...pullupProgress, exerciseKey: 'catalog:bench' }
     })
-    const router = renderProgress('/progress?range=4')
+    const router = renderProgress('/progress?tab=overview&range=4')
     expect(await screen.findByRole('heading', { name: 'This week (so far)' })).toBeTruthy()
     expect(screen.getByText('−1 vs last week')).toBeTruthy()
     expect(screen.getByText('−750 kg vs last week')).toBeTruthy()
@@ -176,7 +176,7 @@ describe('Progress page (FIT-43, FIT-44)', () => {
     expect(urls.find((url) => url.includes('workout-analytics'))).toMatch(/range=4&timeZone=/)
     expect(screen.getByRole('button', { name: '4 weeks' }).getAttribute('aria-pressed')).toBe('true')
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'All time' })))
-    expect(router.state.location.search).toBe('?range=all')
+    expect(router.state.location.search).toBe('?tab=overview&range=all')
     expect(await screen.findByRole('heading', { name: 'This week (so far)' })).toBeTruthy()
     expect(urls.filter((url) => url.includes('workout-analytics')).at(-1)).toMatch(/range=all/)
   })
@@ -188,9 +188,9 @@ describe('Progress page (FIT-43, FIT-44)', () => {
       if (url.pathname.endsWith('/weekly')) return pullupWeekly
       return pullupProgress
     })
-    const router = renderProgress('/progress?exercise=catalog%3Apullup&range=4')
+    const router = renderProgress('/progress?tab=overview&exercise=catalog%3Apullup&range=4')
     expect(await screen.findByText('Recent workouts')).toBeTruthy()
-    const section = screen.getByRole('region', { name: 'Exercise progress' })
+    const section = screen.getByRole('region', { name: 'Records and trends' })
     expect(section.textContent).toContain('Most reps in a set12')
     expect(section.textContent).not.toContain('Estimated 1RM')
     expect(section.textContent).not.toContain('Most added weight')
@@ -210,7 +210,7 @@ describe('Progress page (FIT-43, FIT-44)', () => {
       if (fail) return Response.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 })
       return weekly('12', [week('2026-11-23', { partial: true, workouts: 1, completedSets: 3 })])
     })
-    renderProgress()
+    renderProgress('/progress?tab=overview')
     expect(await screen.findByText('Couldn’t load the weekly summary')).toBeTruthy()
     fail = false
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })))

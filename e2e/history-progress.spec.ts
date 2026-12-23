@@ -70,7 +70,8 @@ test.describe('behaviour', () => {
   test('progress: weekly summary with this week so far, ranges in the URL, exercise records and trend', async ({ page }) => {
     await page.clock.install({ time: NOW })
     const api = await mockApi(page, withHistory())
-    await page.goto('/progress')
+    // FIT-56: the weekly summary, records and trends are the Overview tab.
+    await page.goto('/progress?tab=overview')
     await expect(page.getByRole('heading', { name: 'This week (so far)' })).toBeVisible()
     await expect(page.getByRole('button', { name: '12 weeks' })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('region', { name: 'Weekly summary' }).getByRole('img')).toHaveCount(1)
@@ -79,7 +80,7 @@ test.describe('behaviour', () => {
     await page.getByRole('region', { name: 'Weekly summary' }).getByText('Show data').click()
     await expect(page.getByRole('table', { name: 'Volume by week' }).getByRole('row')).toHaveCount(5)
 
-    const exercises = page.getByRole('region', { name: 'Exercise progress' })
+    const exercises = page.getByRole('region', { name: 'Records and trends' })
     await exercises.getByLabel('Exercise', { exact: true }).selectOption({ label: 'Barbell Bench Press' })
     await expect(page).toHaveURL(/exercise=catalog%3Achest\.barbell-bench-press/)
     await expect(exercises.getByRole('term').filter({ hasText: /^Heaviest weight$/ })).toBeVisible()
@@ -94,7 +95,7 @@ test.describe('behaviour', () => {
 
   test('progress without workouts shows one empty state', async ({ page }) => {
     const api = await mockApi(page, { ...ACCOUNTS.standard, routines: [routine] })
-    await page.goto('/progress')
+    await page.goto('/progress?tab=overview')
     await expect(page.getByRole('heading', { name: 'No progress to show yet' })).toBeVisible()
     await page.getByRole('link', { name: 'Go to workouts' }).click()
     await expect(page).toHaveURL(/\/workouts$/)
@@ -146,7 +147,7 @@ test('accessibility: history, workout details and progress', async ({ page }) =>
   await page.getByRole('list', { name: 'Completed workouts' }).getByRole('article').first().getByRole('link').click()
   await expect(page.getByRole('heading', { level: 1, name: 'Push Day' })).toBeVisible()
   await axe(page)
-  await page.goto('/progress?exercise=catalog%3Achest.barbell-bench-press')
+  await page.goto('/progress?tab=overview&exercise=catalog%3Achest.barbell-bench-press')
   await expect(page.getByText('Recent workouts')).toBeVisible()
   await page.getByText('Show data').first().click()
   await axe(page)

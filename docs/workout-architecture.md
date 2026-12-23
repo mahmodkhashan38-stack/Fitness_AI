@@ -400,6 +400,8 @@ the background.
 | `GET /exercise-progress/:exerciseKey/weekly?range=&timeZone=` | Per series, one row per week of the range: `null` for a week without the exercise (a gap, never 0). |
 | `GET /personal-records` | Records of every exercise and convention, latest first. |
 | `GET /workout-analytics/weekly?range=4\|8\|12\|all&timeZone=` | One row per week: workouts, total and average duration (`null` without workouts), working and warm-up sets, total reps, volume, set, rest, transition and unattributed time, untimed sets; the current week has `partial: true`. |
+| `GET /exercise-comparison/options` | Routines (current, deleted, and "Without a routine") with the exercises done or planned in them, most recent first (FIT-55, `docs/exercise-progress.md`). |
+| `GET /exercise-comparison?routineId=&exerciseKey=&workouts=2\|3\|6` | One exercise across the routine's latest completed workouts: sets, metrics, changes vs the previous workout, record flags over the whole history, strength change (FIT-55). |
 
 - **Weeks** run Monday–Sunday on each workout's own `localStartDate` (the date where it was done), so DST and later
   travel never move a workout. `timeZone` (IANA, validated) only decides which week is "now". `all` starts at the
@@ -426,6 +428,8 @@ the background.
   records (estimated 1RM labelled as an estimate), a weekly trend (gaps for missing weeks, rings for new records), the
   last time's sets and recent workouts; the list of all records. Charts are SVG (`TrendChart`, the `WeightChart`
   pattern): `role="img"` with a text description and a "Show data" table, no chart library.
+- **Progress tabs (FIT-54)**: "Exercise progress" (default; one exercise of a routine workout by workout, see
+  `docs/exercise-progress.md`) and "Overview" (`?tab=overview`, the content above).
 
 ### Sign-out with an unsaved workout (FIT-39–41 stabilisation)
 
