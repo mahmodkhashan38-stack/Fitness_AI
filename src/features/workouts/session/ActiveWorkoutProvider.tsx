@@ -7,7 +7,7 @@ import { fetchActiveSession, fetchExerciseContext, fetchSession, sessionConflict
 import { parseStoredWorkout, readStoredWorkout, workoutStorageKey, type StoredWorkout } from '@/features/workouts/session/session-store'
 import { nextClockOffset } from '@/features/workouts/session/timers'
 import SignOutWorkoutDialog from '@/features/workouts/session/SignOutWorkoutDialog'
-import { WorkoutSync } from '@/features/workouts/session/workout-sync'
+import { confirmOwnerWithServer, WorkoutSync } from '@/features/workouts/session/workout-sync'
 import type { SessionResponse, WorkoutSession } from '@/types/workout-session'
 import { ActiveWorkoutContext, type ActiveWorkoutContextValue, type StartResult } from '@/features/workouts/session/active-workout-context'
 import { registerSignOutGuard } from '@/utils/sign-out-guard'
@@ -56,12 +56,18 @@ function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
 
 /** The workout of one user; also used directly while the session can't be verified (OfflineWorkout). */
 export function UserWorkoutProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  // FIT-51: a 401 (expired or ended session) makes the app check who is signed in; the copy stays.
+  const { refresh } = useAuth()
   const [sync] = useState(() => new WorkoutSync(readStoredWorkout(userId)))
+  useEffect(() => sync.setOnSessionLost(refresh), [sync, refresh])
   const snapshot = useSyncExternalStore(sync.subscribe, sync.getSnapshot, sync.getSnapshot)
   const [checking, setChecking] = useState(true)
   const contextRequests = useRef(new Set<string>())
 
-  useEffect(() => () => sync.dispose(), [sync])
+  useEffect(() => {
+    sync.start()
+    return () => sync.dispose()
+  }, [sync])
 
   // Signing out removes the device copy: with unsent changes, ask first (save, discard or stay).
   const [signOutRequest, setSignOutRequest] = useState<((proceed: boolean) => void) | null>(null)
@@ -87,6 +93,13 @@ export function UserWorkoutProvider({ userId, children }: { userId: string; chil
         if (active) {
           // Unsent local changes win until the server refuses them (then the user chooses).
           if (current && current.session.id === active.session.id && (current.dirty || current.finishing || current.discarding)) return
+          // FIT-51: never file another account's workout under this user (the cookie is shared by every
+          // tab): a different workout replaces this copy only once the server confirms the same user.
+          if (current && current.session.id !== active.session.id && (await confirmOwnerWithServer(userId)) !== 'same') {
+            refresh()
+            return
+          }
+          if (controller.signal.aborted) return
           sync.load(fromResponse(userId, active, sentAt, current))
           return
         }
@@ -97,7 +110,8 @@ export function UserWorkoutProvider({ userId, children }: { userId: string; chil
           // Said once, without sending anything: the server already has the final state.
           if (elsewhere.session.status === 'completed') sync.endedElsewhere({ kind: 'completed-elsewhere', session: elsewhere.session })
         } catch (error) {
-          if (apiErrorCode(error) === 'SESSION_NOT_FOUND') sync.endedElsewhere({ kind: 'discarded-elsewhere' })
+          // Removed only once the server confirms it answered for this user (FIT-51).
+          if (apiErrorCode(error) === 'SESSION_NOT_FOUND') await sync.endedElsewhere({ kind: 'discarded-elsewhere' })
         }
       })
       .catch(() => {
@@ -107,7 +121,7 @@ export function UserWorkoutProvider({ userId, children }: { userId: string; chil
         if (!controller.signal.aborted) setChecking(false)
       })
     return () => controller.abort()
-  }, [sync, userId])
+  }, [sync, userId, refresh])
 
   // Sync triggers: back online, back in the foreground, going to the background, another tab.
   useEffect(() => {

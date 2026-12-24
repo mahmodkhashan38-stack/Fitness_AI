@@ -36,6 +36,8 @@ export interface MockAccount {
   routines?: WorkoutRoutine[]
   /** FIT-33 custom exercises. Default: none. */
   customExercises?: CustomExercise[]
+  /** FIT-51: when the session ends, as GET /api/auth/me and login give it. Default: 14 days from now; null: an API before FIT-51. */
+  sessionExpiresAt?: string | null
   /** FIT-39 workouts: the active one and the completed ones (newest first). */
   activeSession?: WorkoutSession | null
   completedSessions?: WorkoutSession[]
@@ -70,6 +72,13 @@ export interface MockApi {
   writes: { call: string; body: unknown }[]
   /** The current state (after the writes). */
   account: () => MockAccount | null
+  /**
+   * FIT-51: the session ends on the server (expired or ended elsewhere): every call answers 401, the
+   * account's data stays and its user can log in again (POST /api/auth/login with CURRENT_PASSWORD).
+   */
+  expireSession: () => void
+  /** FIT-51: another account that can log in on this browser (the cookie then belongs to it). */
+  addAccount: (other: MockAccount) => void
 }
 
 const YEAR = new Date().getUTCFullYear()
@@ -324,12 +333,29 @@ const json = (route: Route, status: number, body: unknown) =>
 export async function mockApi(page: Page | BrowserContext, initial: MockAccount | null): Promise<MockApi> {
   let account: MockAccount | null = initial ? structuredClone(initial) : null
   let imageVersion = 0
-  const api: MockApi = { unexpected: [], writes: [], account: () => account }
+  /** Accounts that exist but aren't signed in on this browser (FIT-51). */
+  const signedOut: MockAccount[] = []
+  /** Set by expireSession: account calls answer 401 (as the API does for an ended session) until a login. */
+  let sessionEnded = false
+  const api: MockApi = {
+    unexpected: [],
+    writes: [],
+    account: () => account,
+    expireSession: () => {
+      if (account) signedOut.push(account)
+      account = null
+      sessionEnded = true
+    },
+    addAccount: (other) => void signedOut.push(structuredClone(other)),
+  }
+  const sessionBody = (current: MockAccount) =>
+    current.sessionExpiresAt === null ? {} : { session: { expiresAt: current.sessionExpiresAt ?? new Date(Date.now() + 14 * 86_400_000).toISOString() } }
 
   await page.route('**/api/**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const call = `${request.method()} ${url.pathname}`
+    if (sessionEnded && !account && url.pathname.startsWith('/api/users/me')) return json(route, 401, { error: { code: 'UNAUTHENTICATED', message: 'Log in to continue.' } })
 
     // ---- Profile images (binary bodies) ----
     const image = /^(PUT|GET|DELETE) \/api\/users\/me\/images\/(avatar|cover)$/.exec(call)
@@ -512,7 +538,19 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
       return json(route, 201, created)
     }
     if (call === 'GET /api/auth/me') {
-      return account ? json(route, 200, { user: account.user }) : json(route, 401, { error: { code: 'UNAUTHENTICATED', message: 'Log in to continue.' } })
+      return account ? json(route, 200, { user: account.user, ...sessionBody(account) }) : json(route, 401, { error: { code: 'UNAUTHENTICATED', message: 'Log in to continue.' } })
+    }
+    if (call === 'POST /api/auth/login') {
+      const { email, password } = body as { email: string; password: string }
+      const found = signedOut.find((entry) => entry.user.email === email)
+      if (!found || password !== (found.password ?? CURRENT_PASSWORD)) return json(route, 401, { error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } })
+      api.writes.push({ call, body: { email } })
+      // A new session for that account; whoever was signed in on this browser is signed out.
+      signedOut.splice(signedOut.indexOf(found), 1)
+      if (account) signedOut.push(account)
+      account = found
+      sessionEnded = false
+      return json(route, 200, { user: account.user, ...sessionBody(account) })
     }
     if (call === 'POST /api/auth/register' && !account) {
       api.writes.push({ call, body })
@@ -599,11 +637,13 @@ export async function mockApi(page: Page | BrowserContext, initial: MockAccount 
     }
     if (call === 'POST /api/auth/logout' && account) {
       api.writes.push({ call, body })
+      signedOut.push(account)
       account = null
       return route.fulfill({ status: 204 })
     }
     if (call === 'POST /api/auth/logout-all' && account) {
       api.writes.push({ call, body })
+      signedOut.push(account)
       account = null
       return route.fulfill({ status: 204 })
     }

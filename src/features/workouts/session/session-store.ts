@@ -4,8 +4,10 @@
  *
  * This is the one deliberate exception to "only preferences in localStorage" (utils/storage.ts):
  * the workout must survive without a network. It is kept only while the workout is in progress or
- * still has to reach the server, and it is removed when the workout is finished, discarded or
- * the user signs out (`clearStoredWorkouts`). Stored values are untrusted and validated on read.
+ * still has to reach the server, and it is removed when the workout is finished or discarded, or
+ * when its own user signs out or deletes the account. Another user signing in or out on the same
+ * browser never touches it (FIT-51), and while the session can't be checked it is shown only to the
+ * user the server last confirmed (session-lease). Stored values are untrusted and validated on read.
  */
 import { parseSession } from '@/services/api/workout-sessions'
 import type { ExerciseContext, WorkoutSession } from '@/types/workout-session'
@@ -85,32 +87,38 @@ export function removeStoredWorkout(userId: string): void {
   removeStorageItem(workoutStorageKey(userId))
 }
 
-/**
- * The user whose workout is stored on this device, when there is exactly one: lets a workout be
- * continued while the session can't be verified (the app was reopened offline). The copy is
- * already on this device and is removed when that user signs out.
- */
-export function storedWorkoutUserId(): string | null {
+/** The users with a valid workout copy on this device (normally none or one). */
+export function storedWorkoutUserIds(): string[] {
   try {
     const storage = window.localStorage
     const prefix = `${PREFIX}v${VERSION}:`
-    const users = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    return Array.from({ length: storage.length }, (_, index) => storage.key(index))
       .filter((key): key is string => key?.startsWith(prefix) === true)
       .map((key) => key.slice(prefix.length))
       .filter((userId) => readStoredWorkout(userId) !== null)
-    return users.length === 1 ? users[0]! : null
   } catch {
-    return null
+    return []
   }
 }
 
-/** Signing out (or deleting the account) removes every stored workout from this device. */
-export function clearStoredWorkouts(): void {
-  try {
-    const storage = window.localStorage
-    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key?.startsWith(PREFIX) === true)
-    for (const key of keys) storage.removeItem(key)
-  } catch {
-    // Storage blocked: nothing was stored.
+/** True when any workout copy is kept on this device (says nothing about whose). */
+export function hasStoredWorkouts(): boolean {
+  return storedWorkoutUserIds().length > 0
+}
+
+/**
+ * How long a workout copy with nothing left to send is kept (FIT-51): the server already has all of
+ * it, so removing it loses nothing. A copy with unsent changes is never removed by age: only its
+ * owner's discard or sign-out removes it.
+ */
+export const SYNCED_COPY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Removes copies that have nothing left to send and haven't changed for SYNCED_COPY_MAX_AGE_MS. */
+export function pruneSyncedWorkouts(now: number = Date.now()): void {
+  for (const userId of storedWorkoutUserIds()) {
+    const stored = readStoredWorkout(userId)
+    if (!stored || stored.dirty || stored.finishing || stored.discarding) continue
+    const lastChange = Math.max(Date.parse(stored.session.updatedAt) || 0, Date.parse(stored.session.startedAt) || 0)
+    if (now - lastChange >= SYNCED_COPY_MAX_AGE_MS) removeStoredWorkout(userId)
   }
 }
