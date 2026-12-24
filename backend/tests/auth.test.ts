@@ -50,8 +50,10 @@ describe('registration', () => {
         avatarUrl: null,
         coverUrl: null,
       },
+      // FIT-51: when the session ends; nothing else about it (no id, no token).
+      session: { expiresAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) },
     })
-    expect(JSON.stringify(response.body)).not.toMatch(/password|hash|_id|__v/i)
+    expect(JSON.stringify(response.body)).not.toMatch(/password|hash|_id|__v|token/i)
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
@@ -256,6 +258,24 @@ describe('current user and session persistence', () => {
     ['a token under the wrong cookie name', '__Host-fa_session=' + 'A'.repeat(43)],
   ])('rejects %s', async (_label, cookie) => {
     expect((await createClient(running.url).get('/api/auth/me', { Cookie: cookie })).status).toBe(401)
+  })
+
+  it('tells the client when its session ends (FIT-51): register, login and /auth/me give the stored expiry', async () => {
+    fresh()
+    const before = Date.now()
+    type SessionBody = { session: { expiresAt: string } }
+    const registered = await client.post<SessionBody>('/api/auth/register', validRegistration({ email: 'expiry@example.com' }))
+    const stored = await SessionModel.findOne({ tokenHash: hashSessionToken(sessionCookie(client)!) }).lean()
+    expect(registered.body.session.expiresAt).toBe(stored!.expiresAt.toISOString())
+    expect(Date.parse(registered.body.session.expiresAt) - before).toBeGreaterThanOrEqual(SESSION_TTL_MS - 5_000)
+    const me = await client.get<SessionBody>('/api/auth/me')
+    expect(me.body.session.expiresAt).toBe(stored!.expiresAt.toISOString())
+    // A fixed lifetime: checking the session does not extend it.
+    expect((await client.get<SessionBody>('/api/auth/me')).body.session.expiresAt).toBe(registered.body.session.expiresAt)
+    fresh()
+    const loggedIn = await client.post<SessionBody>('/api/auth/login', { email: 'expiry@example.com', password: validRegistration().password })
+    const second = await SessionModel.findOne({ tokenHash: hashSessionToken(sessionCookie(client)!) }).lean()
+    expect(loggedIn.body.session.expiresAt).toBe(second!.expiresAt.toISOString())
   })
 
   it('rejects an expired session even before MongoDB removes it', async () => {
