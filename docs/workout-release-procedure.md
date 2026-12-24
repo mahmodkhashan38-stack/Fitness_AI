@@ -183,7 +183,7 @@ targets. Transition only after the stage is verified in production.
 | 8 | FIT-52: comment "API live" with the `verify.ps1 -Stage 8` result (stays In Progress). |
 | 9 | FIT-52 → Done after `verify.ps1 -Stage 9` and the FIT-52 device checklist pass; Android stays with FIT-53. |
 | 10 | FIT-55: comment "API live" (stays In Progress until Stage 11 is verified). |
-| 11 | FIT-55–58 → Done after production verification and the checklist in `docs/exercise-progress.md` section 6; then the epic FIT-54. Android stays with FIT-53. |
+| 11 | FIT-55–57 → Done after production verification (done 23 Dec). FIT-58 and the epic FIT-54 → Done after the iPhone rows of the checklist in `docs/exercise-progress.md` section 6. Android stays with FIT-53. |
 
 ### After stage 7
 
