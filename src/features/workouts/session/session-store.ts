@@ -87,7 +87,39 @@ export function removeStoredWorkout(userId: string): void {
   removeStorageItem(workoutStorageKey(userId))
 }
 
-/** The users with a valid workout copy on this device (normally none or one). */
+/**
+ * What the app shell needs about a stored copy without parsing the workout itself (which loads with the
+ * workout screens, outside the main bundle): its user, whether anything is unsent, and its last change.
+ */
+interface StoredWorkoutSummary {
+  hasUnsentWork: boolean
+  /** Latest of the session's start and last server update (ms), or 0 when unknown. */
+  lastChangeAt: number
+}
+
+function peekStoredWorkout(userId: string): StoredWorkoutSummary | null {
+  const raw = readStorageItem(workoutStorageKey(userId))
+  if (raw === null) return null
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!isRecord(value) || value.version !== VERSION || value.userId !== userId || !isRecord(value.session) || typeof value.dirty !== 'boolean') return null
+    const { session } = value
+    const time = (field: unknown) => (typeof field === 'string' ? Date.parse(field) || 0 : 0)
+    return {
+      hasUnsentWork: value.dirty || value.finishing !== undefined || value.discarding === true,
+      lastChangeAt: Math.max(time(session.updatedAt), time(session.startedAt)),
+    }
+  } catch {
+    return null
+  }
+}
+
+/** True when `userId` has a workout copy on this device (checked without parsing the workout). */
+export function hasStoredWorkoutOf(userId: string): boolean {
+  return peekStoredWorkout(userId) !== null
+}
+
+/** The users with a workout copy on this device (normally none or one). */
 export function storedWorkoutUserIds(): string[] {
   try {
     const storage = window.localStorage
@@ -95,7 +127,7 @@ export function storedWorkoutUserIds(): string[] {
     return Array.from({ length: storage.length }, (_, index) => storage.key(index))
       .filter((key): key is string => key?.startsWith(prefix) === true)
       .map((key) => key.slice(prefix.length))
-      .filter((userId) => readStoredWorkout(userId) !== null)
+      .filter((userId) => peekStoredWorkout(userId) !== null)
   } catch {
     return []
   }
@@ -116,9 +148,8 @@ export const SYNCED_COPY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 /** Removes copies that have nothing left to send and haven't changed for SYNCED_COPY_MAX_AGE_MS. */
 export function pruneSyncedWorkouts(now: number = Date.now()): void {
   for (const userId of storedWorkoutUserIds()) {
-    const stored = readStoredWorkout(userId)
-    if (!stored || stored.dirty || stored.finishing || stored.discarding) continue
-    const lastChange = Math.max(Date.parse(stored.session.updatedAt) || 0, Date.parse(stored.session.startedAt) || 0)
-    if (now - lastChange >= SYNCED_COPY_MAX_AGE_MS) removeStoredWorkout(userId)
+    const summary = peekStoredWorkout(userId)
+    if (!summary || summary.hasUnsentWork || summary.lastChangeAt === 0) continue
+    if (now - summary.lastChangeAt >= SYNCED_COPY_MAX_AGE_MS) removeStoredWorkout(userId)
   }
 }

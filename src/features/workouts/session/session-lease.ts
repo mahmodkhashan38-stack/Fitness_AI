@@ -14,7 +14,7 @@
  * its developer tools can read localStorage. The API checks every request itself.
  */
 import { readStorageItem, removeStorageItem, writeStorageItem } from '@/utils/storage'
-import { readStoredWorkout, storedWorkoutUserIds } from '@/features/workouts/session/session-store'
+import { hasStoredWorkoutOf, storedWorkoutUserIds } from '@/features/workouts/session/session-store'
 
 export const LEASE_STORAGE_KEY = 'fitness-ai:verified-session:v1'
 /** A gym session and reopening the app later that day; never more than the session's own end. */
@@ -69,7 +69,7 @@ export type OfflineWorkoutAccess = { kind: 'none' } | { kind: 'locked' } | { kin
 export function offlineWorkoutAccess(now: number = Date.now()): OfflineWorkoutAccess {
   if (storedWorkoutUserIds().length === 0) return { kind: 'none' }
   const lease = readVerifiedSession()
-  if (!lease || readStoredWorkout(lease.userId) === null) return { kind: 'locked' }
+  if (!lease || !hasStoredWorkoutOf(lease.userId)) return { kind: 'locked' }
   const clockMovedBack = now < lease.verifiedAt - CLOCK_SKEW_MS
   const tooLongAgo = now >= lease.verifiedAt + OFFLINE_ACCESS_MAX_MS
   const ended = lease.expiresAt !== null && now >= lease.expiresAt - CLOCK_SKEW_MS
