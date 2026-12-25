@@ -16,6 +16,8 @@ export interface SessionResult {
   user: PublicUser
   /** Raw token for the cookie. Never stored or logged. */
   token: string
+  /** When the new session ends (fixed lifetime, FIT-51: lets the app know offline whether it may still be valid). */
+  expiresAt: Date
 }
 
 /** Same response for unknown email and wrong password, so login never reveals which accounts exist. */
@@ -24,14 +26,15 @@ export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect.'
 /** How often a session's lastActiveAt is refreshed (FIT-16): coarse on purpose, to avoid a write per request. */
 export const LAST_ACTIVE_RESOLUTION_MS = 5 * 60_000
 
-async function createSession(userId: Types.ObjectId, device: string | undefined, dbSession?: mongoose.ClientSession): Promise<string> {
+async function createSession(userId: Types.ObjectId, device: string | undefined, dbSession?: mongoose.ClientSession): Promise<{ token: string; expiresAt: Date }> {
   const token = generateSessionToken()
   const now = new Date()
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS)
   await SessionModel.create(
-    [{ tokenHash: hashSessionToken(token), userId, expiresAt: new Date(now.getTime() + SESSION_TTL_MS), lastActiveAt: now, ...(device ? { device } : {}) }],
+    [{ tokenHash: hashSessionToken(token), userId, expiresAt, lastActiveAt: now, ...(device ? { device } : {}) }],
     dbSession ? { session: dbSession } : {},
   )
-  return token
+  return { token, expiresAt }
 }
 
 /** Deletes the session behind a cookie value, if any. Used on logout and before issuing a new session. */
@@ -70,7 +73,7 @@ export async function register(input: RegistrationInput, previousToken?: string,
     throw error
   }
   await endSession(previousToken)
-  return { user: toPublicUser(user, true), token: await createSession(user._id, device) }
+  return { user: toPublicUser(user, true), ...(await createSession(user._id, device)) }
 }
 
 export async function login(input: LoginInput, previousToken?: string, device?: string): Promise<SessionResult> {
@@ -83,7 +86,7 @@ export async function login(input: LoginInput, previousToken?: string, device?: 
   }
   // A new session on every login: a token planted before login (session fixation) is never upgraded.
   await endSession(previousToken)
-  return { user: toPublicUser(user, await hasFitnessProfile(user._id)), token: await createSession(user._id, device) }
+  return { user: toPublicUser(user, await hasFitnessProfile(user._id)), ...(await createSession(user._id, device)) }
 }
 
 export interface AuthenticatedSession {
@@ -91,6 +94,8 @@ export interface AuthenticatedSession {
   userId: Types.ObjectId
   /** The current login session (FIT-16: marks "this device" and is kept when the password changes). */
   sessionId: Types.ObjectId
+  /** When this session ends (FIT-51). */
+  expiresAt: Date
 }
 
 /** Resolves a cookie token to its user, or null if the token is unknown, expired or its user no longer exists. */
@@ -107,7 +112,7 @@ export async function findSessionUser(token: string | undefined): Promise<Authen
   if (!session.lastActiveAt || now - session.lastActiveAt.getTime() >= LAST_ACTIVE_RESOLUTION_MS) {
     await SessionModel.updateOne({ _id: session._id }, { $set: { lastActiveAt: new Date(now) } })
   }
-  return { user: toPublicUser(user, onboardingCompleted), userId: user._id, sessionId: session._id }
+  return { user: toPublicUser(user, onboardingCompleted), userId: user._id, sessionId: session._id, expiresAt: session.expiresAt }
 }
 
 /** Updates the authenticated user's own account details. The user id always comes from the session, never from the request. */
@@ -198,7 +203,7 @@ export async function changePassword(auth: AuthenticatedSession, input: Password
     const updated = await UserModel.updateOne({ _id: user._id, passwordHash: user.passwordHash }, { $set: { passwordHash } }, { session })
     if (updated.modifiedCount !== 1) throw WRONG_CURRENT_PASSWORD()
     const { deletedCount } = await SessionModel.deleteMany({ userId: user._id }, { session })
-    const token = await createSession(user._id, device, session)
+    const { token } = await createSession(user._id, device, session)
     // deletedCount includes the session in use, which is replaced rather than ended.
     return { token, endedSessions: Math.max(0, deletedCount - 1) }
   })

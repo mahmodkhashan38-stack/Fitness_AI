@@ -32,16 +32,16 @@ export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits,
 
   router.post('/auth/register', limiters.register, async (req, res) => {
     const input = parseRegistration(req.body)
-    const { user, token } = await register(input, readSessionCookie(req, secureCookies), describeDevice(req.get('user-agent')))
+    const { user, token, expiresAt } = await register(input, readSessionCookie(req, secureCookies), describeDevice(req.get('user-agent')))
     setSessionCookie(res, token, secureCookies)
-    res.status(201).json({ user })
+    res.status(201).json({ user, session: { expiresAt: expiresAt.toISOString() } })
   })
 
   router.post('/auth/login', limiters.loginPerIp, limiters.loginPerEmail, async (req, res) => {
     const input = parseLogin(req.body)
-    const { user, token } = await login(input, readSessionCookie(req, secureCookies), describeDevice(req.get('user-agent')))
+    const { user, token, expiresAt } = await login(input, readSessionCookie(req, secureCookies), describeDevice(req.get('user-agent')))
     setSessionCookie(res, token, secureCookies)
-    res.json({ user })
+    res.json({ user, session: { expiresAt: expiresAt.toISOString() } })
   })
 
   // Idempotent: always clears the cookie, and deletes the server-side session if there is one.
@@ -51,8 +51,11 @@ export function createAuthRouter({ secureCookies, getDatabaseStatus, rateLimits,
     res.status(204).end()
   })
 
+  // `session.expiresAt` (FIT-51): when this session ends. Not a secret (the cookie's own expiry); it lets
+  // the app hide a stored workout offline once the session can no longer be valid.
   router.get('/auth/me', auth, (_req, res) => {
-    res.json({ user: authenticated(res).user })
+    const session = authenticated(res)
+    res.json({ user: session.user, session: { expiresAt: session.expiresAt.toISOString() } })
   })
 
   // ---- Account security (FIT-16) ----
