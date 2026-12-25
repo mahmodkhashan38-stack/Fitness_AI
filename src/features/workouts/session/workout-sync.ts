@@ -12,7 +12,7 @@
  * - A save refused because the workout changed elsewhere stops and asks the user which version to
  *   keep, unless both copies hold the same content (e.g. a second tab already saved it).
  */
-import { apiErrorCode } from '@/services/api/auth'
+import { apiErrorCode, fetchCurrentSession } from '@/services/api/auth'
 import { isApiError } from '@/services/api/errors'
 import { autosaveSession, completeSession, discardSession, sessionConflict } from '@/services/api/workout-sessions'
 import { removeStoredWorkout, writeStoredWorkout, type StoredWorkout } from '@/features/workouts/session/session-store'
@@ -61,6 +61,26 @@ export interface SyncDependencies {
   isOnline?: () => boolean
   persist?: (stored: StoredWorkout) => boolean
   remove?: (userId: string) => void
+  /**
+   * FIT-51: whether the browser's session is still this copy's user. The cookie is shared by every tab:
+   * after a sign-in as someone else in another tab, the server answers for that account, so its
+   * SESSION_NOT_FOUND says nothing about this user's workout.
+   */
+  confirmOwner?: (userId: string) => Promise<OwnerCheck>
+  /** FIT-51: the server no longer accepts the session (401); the app should check who is signed in. */
+  onSessionLost?: () => void
+}
+
+export type OwnerCheck = 'same' | 'not-same' | 'unknown'
+
+/** Asks the server who is signed in (GET /auth/me). */
+export async function confirmOwnerWithServer(userId: string): Promise<OwnerCheck> {
+  try {
+    const session = await fetchCurrentSession()
+    return session?.user.id === userId ? 'same' : 'not-same'
+  } catch {
+    return 'unknown'
+  }
 }
 
 const defaultApi: SyncApi = {
@@ -92,6 +112,9 @@ export class WorkoutSync {
   private readonly isOnline: () => boolean
   private readonly persist: (stored: StoredWorkout) => boolean
   private readonly remove: (userId: string) => void
+  private readonly confirmOwner: (userId: string) => Promise<OwnerCheck>
+  private onSessionLost: () => void
+  private sessionLostReported = false
   private timer: unknown = null
   private inFlight = false
   private lastSentAt = -Infinity
@@ -106,11 +129,29 @@ export class WorkoutSync {
     this.isOnline = deps.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false)
     this.persist = deps.persist ?? writeStoredWorkout
     this.remove = deps.remove ?? removeStoredWorkout
+    this.confirmOwner = deps.confirmOwner ?? confirmOwnerWithServer
+    this.onSessionLost = deps.onSessionLost ?? (() => {})
     this.snapshot = { stored, status: this.idleStatus(stored), storageFailed: false, conflict: null, ending: null, message: null }
+  }
+
+  /**
+   * Starts sending what is stored (unsent changes after a refresh or a new sign-in). Called once the
+   * owner is mounted, never from the constructor: React may build and discard a provider without
+   * mounting it (a lazy route suspending), and a discarded instance must never send or keep timers.
+   * A second start after `dispose` (React StrictMode remounting) resumes.
+   */
+  start(): void {
+    this.disposed = false
+    const stored = this.snapshot.stored
     if (stored && this.hasWork(stored)) this.schedule(0)
   }
 
   getSnapshot = (): SyncSnapshot => this.snapshot
+
+  /** FIT-51: called once when the server stops accepting the session (see SyncDependencies.onSessionLost). */
+  setOnSessionLost(handler: () => void): void {
+    this.onSessionLost = handler
+  }
 
   subscribe = (listener: (snapshot: SyncSnapshot) => void): (() => void) => {
     this.listeners.add(listener)
@@ -265,8 +306,10 @@ export class WorkoutSync {
   }
 
   /** The stored workout turned out to be finished (or discarded) on another device while this one was closed. */
-  endedElsewhere(ending: { kind: 'completed-elsewhere'; session: WorkoutSession } | { kind: 'discarded-elsewhere' }): void {
+  endedElsewhere(ending: { kind: 'completed-elsewhere'; session: WorkoutSession } | { kind: 'discarded-elsewhere' }): Promise<void> {
+    if (ending.kind === 'discarded-elsewhere') return this.endIfOwner(ending)
     this.end(ending)
+    return Promise.resolve()
   }
 
   /** The completed workout was shown: forget the ending. */
@@ -310,8 +353,9 @@ export class WorkoutSync {
       else if (stored.dirty) await this.sendSave(stored, background)
       else if (stored.finishing) await this.sendComplete(stored)
       this.failures = 0
+      this.sessionLostReported = false
     } catch (error) {
-      this.handleError(error)
+      await this.handleError(error)
     } finally {
       this.inFlight = false
     }
@@ -349,8 +393,37 @@ export class WorkoutSync {
       const conflict = sessionConflict(error)
       if (conflict?.code === 'SESSION_COMPLETED') return this.end({ kind: 'completed-elsewhere', session: conflict.current })
       if (!notFound(error)) throw error
+      if ((await this.confirmOwner(stored.userId)) !== 'same') return this.holdForOwner()
     }
     this.end({ kind: 'discarded' })
+  }
+
+  /**
+   * FIT-51: SESSION_NOT_FOUND removes this copy only once the server confirms it answered for this copy's
+   * own user. Otherwise (another account signed in, signed out, can't tell) the copy is kept untouched.
+   */
+  private async endIfOwner(ending: { kind: 'discarded-elsewhere' }): Promise<void> {
+    const stored = this.snapshot.stored
+    if (!stored) return
+    if ((await this.confirmOwner(stored.userId)) === 'same') {
+      if (this.snapshot.stored?.session.id === stored.session.id) this.end(ending)
+      return
+    }
+    this.holdForOwner()
+  }
+
+  /** Keeps the copy, stops sending for now and lets the app check who is signed in. */
+  private holdForOwner() {
+    this.reportSessionLost()
+    this.failures += 1
+    this.emit({ status: 'offline' })
+    this.schedule(RETRY_DELAYS_MS[Math.min(this.failures, RETRY_DELAYS_MS.length - 1)]!)
+  }
+
+  private reportSessionLost() {
+    if (this.sessionLostReported || this.disposed) return
+    this.sessionLostReported = true
+    this.onSessionLost()
   }
 
   private end(ending: WorkoutEnding) {
@@ -360,7 +433,7 @@ export class WorkoutSync {
     this.emit({ stored: null, status: 'saved', conflict: null, ending, message: null })
   }
 
-  private handleError(error: unknown) {
+  private async handleError(error: unknown): Promise<void> {
     const stored = this.snapshot.stored
     if (!stored) return
     const conflict = sessionConflict(error)
@@ -379,7 +452,9 @@ export class WorkoutSync {
       this.emit({ status: 'conflict', conflict: { server: conflict.current } })
       return
     }
-    if (notFound(error)) return this.end({ kind: 'discarded-elsewhere' })
+    if (notFound(error)) return this.endIfOwner({ kind: 'discarded-elsewhere' })
+    // The session expired or was ended (FIT-51): the data stays and is sent once its user signs in again.
+    if (statusOf(error) === 401) this.reportSessionLost()
     if (retryable(error)) return this.retryLater(error)
     // Refused (400): retrying the same data can't help. Keep it and tell the user.
     const fields = isApiError(error) ? (error.body as { error?: { fields?: Record<string, string> } } | undefined)?.error?.fields : undefined

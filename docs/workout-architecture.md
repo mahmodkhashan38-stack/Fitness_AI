@@ -345,11 +345,15 @@ until the server confirms it. A keepalive request can also simply be dropped by 
   `fitness-ai:workout:v1:<userId>` (`session-store.ts`) with `dirty`, `changeId`, a queued `finishing` or
   `discarding`, the context and the clock offset. It is the one deliberate exception to "preferences only" in
   `utils/storage.ts`: it exists only while a workout is in progress or unsent, and is removed on finish, discard and
-  sign-out (`clearStoredWorkouts`, also on "sign out everywhere" and account deletion).
+  its own user's sign-out ("sign out everywhere" and account deletion too). Another account signing in or out on the
+  same browser never touches it (FIT-51, `docs/session-expiry.md`).
 - **Sync (`workout-sync.ts`):** about 2 s after the last change, at once after a finished set, and when the app goes
   to the background; one request at a time and at most one a second. Nothing is dropped until the server confirms
   it: network errors, timeouts, 5xx, 429 (Retry-After) and 401 keep the data and retry with backoff (2–30 s, at once
-  when back online or visible). A refused save (`400`) keeps the data and shows the reason. A revision conflict asks
+  when back online or visible). A 401 also makes the app check the session (FIT-51): it shows the login page, and
+  the same user's changes are sent after signing in again. A `SESSION_NOT_FOUND` removes the copy only once
+  `GET /auth/me` confirms the same user (the cookie is shared by every tab). Sending starts only once the provider
+  is mounted (`start()`), never from a render React discards. A refused save (`400`) keeps the data and shows the reason. A revision conflict asks
   which version to keep, unless both copies have the same content (another tab saved it). Finishing and discarding
   are queued, so both work offline; a lost answer is repeated safely.
 - **Keepalive:** the background save uses `fetch` keepalive only when the body is at most 60 000 bytes (browsers
@@ -360,7 +364,9 @@ until the server confirms it. A keepalive request can also simply be dropped by 
 - **Reconcile:** on start-up the stored copy is compared with `GET /active`: unsent local changes win until the
   server refuses them; a workout finished or discarded elsewhere ends here too.
 - **Offline reopen:** when the session can't be verified (app reopened offline), the app's pages stay hidden, but the
-  "can't reach" screen offers to continue the workout stored on this device; it syncs once the server answers.
+  "can't reach" screen offers to continue the workout stored on this device; it syncs once the server answers. Only
+  for the user the server last confirmed, within 12 hours and before the session's own end (FIT-51,
+  `session-lease.ts`); otherwise the copy is locked: kept, nothing about it shown.
 - **Two tabs** share the stored copy (`storage` events); both may save, and equal content never asks the user.
 - **Screens:** Start Workout on routine cards; the "Workout in progress · Resume" banner on every other screen; the
   guided flow (Start Set → Finish Set → rest → next set; Log without timer; correct a recorded set; add, remove and

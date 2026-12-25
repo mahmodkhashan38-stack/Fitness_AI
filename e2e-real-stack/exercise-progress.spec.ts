@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type APIResponse, type Page } from '@playwright/test'
+import { expect, request, test, type APIResponse, type Page } from '@playwright/test'
 import { APP_URL } from './stack'
 import { openDatabase, type Database } from './database'
 
@@ -174,6 +174,39 @@ test('compare a routine’s latest workouts with the server’s figures; edits, 
     await expect(page.getByLabel('Routine').locator('option:checked')).toHaveText('Real Push (deleted)')
     await expect(table(page).locator('thead th')).toHaveCount(3)
     void first
+  })
+
+  await test.step('FIT-51: the session ends on the server mid-workout; nothing is lost and it continues after signing in', async () => {
+    const created = await call(page, 'POST', '/users/me/workout-routines', {
+      name: 'Expiry Push',
+      exercises: [{ itemId: 'bench', source: 'catalog', exerciseId: 'chest.barbell-bench-press', restSeconds: 60, sets: [{ setId: 'a', type: 'normal', reps: 8, weightKg: 70 }] }],
+    })
+    expect(created.status()).toBe(201)
+    await page.goto('/workouts')
+    await page.getByRole('button', { name: 'Start Workout: Expiry Push' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Expiry Push' })).toBeVisible()
+    // The real API told the app when the session ends (fixed 14-day lifetime).
+    const lease = await page.evaluate(() => JSON.parse(localStorage.getItem('fitness-ai:verified-session:v1') ?? 'null') as { expiresAt: number } | null)
+    expect(lease!.expiresAt - Date.now()).toBeGreaterThan(13 * 86_400_000)
+
+    // Every session of the account ends elsewhere ("Sign out everywhere" on another device).
+    const elsewhere = await request.newContext({ baseURL: APP_URL, extraHTTPHeaders: { Origin: APP_URL } })
+    expect((await elsewhere.post('/api/auth/login', { data: { email, password: PASSWORD } })).status()).toBe(200)
+    expect((await elsewhere.post('/api/auth/logout-all')).status()).toBe(204)
+    await elsewhere.dispose()
+
+    await page.getByRole('button', { name: 'Log without timer' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Log in' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('A workout is saved on this device')).toBeVisible()
+    expect(await db.doneSets(userId)).toBe(0)
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill(PASSWORD)
+    await page.getByRole('button', { name: 'Log in' }).click()
+    // Back where the 401 happened (the login page's redirect).
+    await expect(page).toHaveURL(/\/workouts\/session$/)
+    await expect(page.locator('li[data-set][data-state="done"]')).toHaveCount(1)
+    await expect(page.getByTestId('sync-status')).toHaveAttribute('data-status', 'saved', { timeout: 20_000 })
+    await expect.poll(() => db.doneSets(userId)).toBe(1)
   })
 
   await test.step('clean up: delete the test account and every record of it', async () => {

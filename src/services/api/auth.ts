@@ -47,6 +47,31 @@ const parseUserResponse = (data: unknown): AuthUser => {
   return parseAuthUser(data.user)
 }
 
+/** A confirmed session: its user and when it ends (FIT-51; null from an API that doesn't say yet). */
+export interface AuthSession {
+  user: AuthUser
+  sessionExpiresAt: string | null
+}
+
+/** `{ user, session?: { expiresAt } }`. A malformed expiry counts as unknown, never as a later end. */
+export const parseSessionResponse = (data: unknown): AuthSession => {
+  const user = parseUserResponse(data)
+  const session = isRecord(data) && isRecord(data.session) ? data.session : null
+  const expiresAt = session && typeof session.expiresAt === 'string' && Number.isFinite(Date.parse(session.expiresAt)) ? session.expiresAt : null
+  return { user, sessionExpiresAt: expiresAt }
+}
+
+/** The signed-in session, or null when there is no valid session (401). Other failures throw ApiError. */
+export async function fetchCurrentSession(options: { signal?: AbortSignal; client?: ApiClient } = {}): Promise<AuthSession | null> {
+  const client = options.client ?? apiClient
+  try {
+    return await client.get('/auth/me', { signal: options.signal, parse: parseSessionResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
+  } catch (error) {
+    if (isApiError(error) && error.kind === 'http' && error.status === 401) return null
+    throw error
+  }
+}
+
 /** The signed-in user, or null when there is no valid session (401). Other failures throw ApiError. */
 export async function fetchCurrentUser(options: { signal?: AbortSignal; client?: ApiClient } = {}): Promise<AuthUser | null> {
   const client = options.client ?? apiClient
@@ -58,12 +83,12 @@ export async function fetchCurrentUser(options: { signal?: AbortSignal; client?:
   }
 }
 
-export function login(credentials: LoginCredentials, client: ApiClient = apiClient): Promise<AuthUser> {
-  return client.post('/auth/login', { body: credentials, parse: parseUserResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
+export function login(credentials: LoginCredentials, client: ApiClient = apiClient): Promise<AuthSession> {
+  return client.post('/auth/login', { body: credentials, parse: parseSessionResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
 }
 
-export function register(data: RegistrationData, client: ApiClient = apiClient): Promise<AuthUser> {
-  return client.post('/auth/register', { body: data, parse: parseUserResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
+export function register(data: RegistrationData, client: ApiClient = apiClient): Promise<AuthSession> {
+  return client.post('/auth/register', { body: data, parse: parseSessionResponse, timeoutMs: AUTH_REQUEST_TIMEOUT_MS })
 }
 
 /** Ends the session on the server (and clears the cookie). */

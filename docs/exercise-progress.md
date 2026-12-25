@@ -162,14 +162,45 @@ Same procedure as Stages 1–9 (`docs/workout-release-procedure.md`) with `relea
 
 ### Rollback
 
-- Stage 11 problem: Cloudflare rollback to the version recorded before Stage 11. The API can stay (unused).
-- Stage 10 problem (or both): Cloudflare first if Stage 11 is live, then Render rollback to the deploy recorded
-  before Stage 10. No data to restore: nothing was written by the new code.
+- Stage 11 problem: Cloudflare → `fitness-ai` → Deployments → roll back to
+  `3d595ae4-6e3d-4e10-bcc6-0d731bf90bf8` (the version before Stage 11). The API can stay: the previous app works
+  with it (checked on the real stack before release).
+- Stage 10 problem (or both): Cloudflare first (as above, if Stage 11 is live), then Render → `fitness-ai-api` →
+  Events → roll back to `dep-dccs3ejbc2fs73coighg` (the deploy before Stage 10).
+- No migration and no data to restore: the new code writes nothing. `main` keeps the merges; a revert pull request
+  (`git revert -m 1 <merge>`) only after the rollback is live, and with approval.
+- Then record the failure in Jira (FIT-54) before anything else.
 
-## 8. Known limitations
+## 8. Release record (production)
+
+| | Stage 10 (backend) | Stage 11 (frontend) |
+|---|---|---|
+| Pull request, merge, tree | #15, `3c8b3e7`, `fb652de` | #16, `f6d6b7c`, `822184e` |
+| Merged by | GitHub, outside the release script (00:00:22, 23 Dec); confirmed afterwards with `-AfterMerge` | the release script (12:54:52, 23 Dec) |
+| Deployed | Render `dep-dclf5u5bedkc73a03nbg` | Cloudflare version `e0069b35-1439-49e7-8935-9fb937235685`; app `index-DeYpVEqs.js` / `index-DGc7laDh.css` |
+| Rollback targets | Render `dep-dccs3ejbc2fs73coighg`; Cloudflare `880e8342-c07a-4848-8836-76185ebb6d5a`; main `794c3b6` | Cloudflare `3d595ae4-6e3d-4e10-bcc6-0d731bf90bf8`; main `3c8b3e7` |
+| App unchanged by the backend stage | `index-C3iQmzxO.js` / `index-CGOHwKcl.css` before (22 Dec 23:41) and after (23 Dec 12:44), from the release logs | — |
+| Production verification | `verify.ps1 -Stage 10`: 41/41, run `202612231042-d5ba` | `verify.ps1 -Stage 11`: 34/34, run `202612231116-1e86` |
+| Manual QA (section 6) | — | Windows Chrome 11/11. iPhone Safari and the installed iPhone PWA: **not yet confirmed**. Android: not verified (FIT-53). |
+
+Release logs: `Desktop\fitness-ai-release\stage-10*.txt`, `stage-11*.txt`. The release script (`Downloads\release-stage.ps1`)
+keeps the PowerShell fixes `${local}:` and `${merge}:` (a variable directly followed by `:` must be written in
+braces, or PowerShell reads it as a drive or scope name).
+
+Lessons from this release:
+
+- Merge only by running the stage without options after `-PrepareOnly`; never with GitHub's merge button or
+  auto-merge. A stage merged outside the script is confirmed with `-AfterMerge`, using only the script's own logs and
+  Git as evidence.
+- Do not re-run a stage after "Done": the script now reports a stage it already released and changes nothing.
+- Answer each rollback prompt with the version that was live *before* the merge (the first `-AfterMerge` run of
+  Stage 10 recorded the then-active Cloudflare version `e0069b35…`, which is Stage 11's; it was stopped and the
+  second run recorded `880e8342…`).
+
+## 9. Known limitations
 
 - Records and the strength change use the estimated 1RM (Epley), an estimate, labelled as such.
 - Workouts logged with a different convention of the same exercise are counted but not compared.
-- Android is not verified (FIT-53).
+- Not yet confirmed on physical iPhones (Safari and the installed PWA); Android is not verified (FIT-53).
 - Very long histories are read in one aggregation per request (fine for hundreds of workouts per user; measured
   above).

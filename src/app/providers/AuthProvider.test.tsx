@@ -153,7 +153,13 @@ describe('AuthProvider', () => {
     renderProvider()
     await settle()
     await act(async () => void (await auth.login({ email: 'alex@example.com', password: 'pw pw pw pw pw' })))
-    expect(setItem).not.toHaveBeenCalled()
+    // Only the FIT-51 record of who the server confirmed (an account id and two times): no token, no
+    // email, name or profile data.
+    expect(new Set(setItem.mock.calls.map(([key]) => key))).toEqual(new Set(['fitness-ai:verified-session:v1']))
+    for (const [, value] of setItem.mock.calls) {
+      expect(Object.keys(JSON.parse(value) as object).sort()).toEqual(['expiresAt', 'userId', 'verifiedAt'])
+      expect(value).not.toMatch(/alex|token|pw pw/i)
+    }
     expect(document.cookie).toBe('') // the session cookie is HttpOnly: never visible to scripts
   })
 
@@ -245,6 +251,77 @@ describe('AuthProvider', () => {
     expect([url, init.method, init.body]).toEqual(['/api/users/me', 'DELETE', JSON.stringify({ password: 'right' })])
     expect(status()).toBe('unauthenticated:-:fast')
     expect(latest.current!.accountDeleted).toBe(true)
+  })
+
+  describe('the workout kept on this device and the confirmed session (FIT-51)', () => {
+    const copy = (userId: string) =>
+      JSON.stringify({
+        version: 1,
+        userId,
+        session: { id: `w-${userId}`, routineId: null, routineName: 'Push', status: 'active', revision: 1, startedAt: '2026-12-24T10:00:00.000Z', timeZone: 'UTC', localStartDate: '2026-12-24', exercises: [], createdAt: '2026-12-24T10:00:00.000Z', updatedAt: '2026-12-24T10:00:00.000Z' },
+        dirty: true,
+        changeId: 1,
+        context: [],
+        clockOffsetMs: 0,
+      })
+    const LEASE = 'fitness-ai:verified-session:v1'
+    const key = (userId: string) => `fitness-ai:workout:v1:${userId}`
+    afterEach(() => localStorage.clear())
+
+    it('records who the server confirmed and when the session ends', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json({ user, session: { expiresAt: '2027-01-07T10:00:00.000Z' } }))
+      renderProvider()
+      await settle()
+      expect(JSON.parse(localStorage.getItem(LEASE)!)).toMatchObject({ userId: 'u1', expiresAt: Date.parse('2027-01-07T10:00:00.000Z') })
+    })
+
+    it('an expired session (401): the confirmation ends, the unsent workout stays for its user', async () => {
+      localStorage.setItem(key('u1'), copy('u1'))
+      localStorage.setItem(LEASE, JSON.stringify({ userId: 'u1', verifiedAt: Date.now(), expiresAt: null }))
+      fetchMock.mockResolvedValueOnce(unauthenticated())
+      renderProvider()
+      await settle()
+      expect(status()).toBe('unauthenticated:-:fast')
+      expect(localStorage.getItem(LEASE)).toBeNull()
+      expect(localStorage.getItem(key('u1'))).toBe(copy('u1'))
+    })
+
+    it('signing out or deleting the account removes only that user’s copy; another account’s stays', async () => {
+      localStorage.setItem(key('u1'), copy('u1'))
+      localStorage.setItem(key('other'), copy('other'))
+      fetchMock.mockResolvedValueOnce(ok())
+      renderProvider()
+      await settle()
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await act(async () => auth.logout())
+      expect(localStorage.getItem(key('u1'))).toBeNull()
+      expect(localStorage.getItem(key('other'))).toBe(copy('other'))
+      expect(localStorage.getItem(LEASE)).toBeNull()
+
+      localStorage.setItem(key('u1'), copy('u1'))
+      fetchMock.mockResolvedValueOnce(ok())
+      await act(async () => void (await auth.login({ email: 'alex@example.com', password: 'pw pw pw pw pw' })))
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await act(async () => auth.deleteAccount('right'))
+      expect(localStorage.getItem(key('u1'))).toBeNull()
+      expect(localStorage.getItem(key('other'))).toBe(copy('other'))
+    })
+
+    it('another tab signs in as someone else or signs out: this tab checks the session again at once', async () => {
+      fetchMock.mockResolvedValue(ok())
+      renderProvider()
+      await settle()
+      const before = fetchMock.mock.calls.length
+      // The same user confirmed again elsewhere: nothing to do.
+      localStorage.setItem(LEASE, JSON.stringify({ userId: 'u1', verifiedAt: Date.now(), expiresAt: null }))
+      await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: LEASE })))
+      expect(fetchMock.mock.calls.length).toBe(before)
+      localStorage.setItem(LEASE, JSON.stringify({ userId: 'someone-else', verifiedAt: Date.now(), expiresAt: null }))
+      fetchMock.mockResolvedValueOnce(Response.json({ user: { ...user, id: 'someone-else', email: 'sam@example.com' } }))
+      await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: LEASE })))
+      await settle()
+      expect(status()).toBe('authenticated:sam@example.com:fast')
+    })
   })
 
   describe('rate limited or upstream unavailable (FIT-11 hotfix)', () => {

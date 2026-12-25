@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MANUAL_RETRY_MIN_INTERVAL_MS, RESUME_CHECK_MIN_INTERVAL_MS, SLOW_THRESHOLD_MS, STALE_CHECK_MS } from '@/constants/auth'
-import { clearStoredWorkouts } from '@/features/workouts/session/session-store'
+import { forgetVerifiedSession, LEASE_STORAGE_KEY, readVerifiedSession, recordVerifiedSession } from '@/features/workouts/session/session-lease'
+import { pruneSyncedWorkouts, removeStoredWorkout } from '@/features/workouts/session/session-store'
 import { AuthContext, type AuthContextValue, type SessionUnavailability } from '@/hooks/useAuth'
 import * as accountSecurityApi from '@/services/api/account-security'
 import * as authApi from '@/services/api/auth'
@@ -42,6 +43,16 @@ interface AuthState {
  * - a manual "Try again" (`retry`) that is always available, except during the API's own
  *   rate limit (429), and never runs two checks at once.
  */
+/**
+ * Signing out (or deleting the account) removes this user's workout copy from the device (FIT-40) and
+ * the confirmation that they are signed in. Another user's copy on the same browser stays (FIT-51):
+ * only its own user may discard it.
+ */
+function signedOut(userId: string | null) {
+  if (userId) removeStoredWorkout(userId)
+  forgetVerifiedSession()
+}
+
 function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading', user: null })
   const [slow, setSlow] = useState(false)
@@ -78,12 +89,16 @@ function AuthProvider({ children }: { children: ReactNode }) {
     lastCheckAt.current = startedAt
 
     authApi
-      .fetchCurrentUser({ signal: controller.signal })
-      .then((user) => {
+      .fetchCurrentSession({ signal: controller.signal })
+      .then((session) => {
         attempts.current = 0
         notBefore.current = 0
         outageSince.current = 0
-        setState(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
+        // FIT-51: who the server just confirmed (or that nobody is), for the offline workout access.
+        // A 401 ends only that confirmation: a workout kept on this device stays for its user.
+        if (session) recordVerifiedSession(session.user.id, session.sessionExpiresAt)
+        else forgetVerifiedSession()
+        setState(session ? { status: 'authenticated', user: session.user } : { status: 'unauthenticated', user: null })
       })
       .catch((error: unknown) => {
         if (isApiError(error) && error.kind === 'aborted') return
@@ -129,6 +144,25 @@ function AuthProvider({ children }: { children: ReactNode }) {
   }, [checkId, refresh])
 
   useEffect(() => () => window.clearTimeout(manualTimer.current), [])
+
+  // FIT-51: a copy with nothing left to send that nobody has used for a month is removed (the server has it all).
+  useEffect(() => pruneSyncedWorkouts(), [])
+
+  // FIT-51: another tab signed in (as anyone), signed out or deleted the account. The cookie is shared, so
+  // this tab's view of who is signed in may be wrong now: check again before anything else is shown or sent.
+  const userIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    userIdRef.current = state.status === 'authenticated' ? (state.user?.id ?? null) : null
+  }, [state.status, state.user])
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== LEASE_STORAGE_KEY && event.key !== null) return
+      const confirmed = readVerifiedSession()?.userId ?? null
+      if (statusRef.current === 'authenticated' && confirmed !== userIdRef.current) refresh()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [refresh])
 
   // Reconnect as soon as possible instead of waiting for the next back-off step.
   useEffect(() => {
@@ -180,13 +214,15 @@ function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const login = useCallback<AuthContextValue['login']>(async (credentials) => {
-    const user = await authApi.login(credentials)
+    const { user, sessionExpiresAt } = await authApi.login(credentials)
+    recordVerifiedSession(user.id, sessionExpiresAt)
     setState({ status: 'authenticated', user })
     return user
   }, [])
 
   const register = useCallback<AuthContextValue['register']>(async (data) => {
-    const user = await authApi.register(data)
+    const { user, sessionExpiresAt } = await authApi.register(data)
+    recordVerifiedSession(user.id, sessionExpiresAt)
     setState({ status: 'authenticated', user })
     return user
   }, [])
@@ -215,16 +251,14 @@ function AuthProvider({ children }: { children: ReactNode }) {
     // Unsent workout changes are synced or explicitly discarded first (the workout screen asks).
     if (!(await confirmSignOut())) throw new SignOutCancelledError()
     await authApi.logout()
-    // Signing out removes the workout kept on this device (FIT-40).
-    clearStoredWorkouts()
+    signedOut(userIdRef.current)
     setState({ status: 'unauthenticated', user: null })
   }, [])
 
   const logoutEverywhere = useCallback<AuthContextValue['logoutEverywhere']>(async () => {
     if (!(await confirmSignOut())) throw new SignOutCancelledError()
     await accountSecurityApi.logoutEverywhere()
-    // Signing out removes the workout kept on this device (FIT-40).
-    clearStoredWorkouts()
+    signedOut(userIdRef.current)
     setState({ status: 'unauthenticated', user: null })
   }, [])
 
@@ -234,8 +268,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
 
   const deleteAccount = useCallback<AuthContextValue['deleteAccount']>(async (password) => {
     await profileImagesApi.deleteAccount(password)
-    // Signing out removes the workout kept on this device (FIT-40).
-    clearStoredWorkouts()
+    signedOut(userIdRef.current)
     setState({ status: 'unauthenticated', user: null, accountDeleted: true })
   }, [])
 

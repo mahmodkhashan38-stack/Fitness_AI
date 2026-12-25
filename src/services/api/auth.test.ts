@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  fetchCurrentSession,
   fetchCurrentUser,
   isTemporaryAuthFailure,
   login,
@@ -36,6 +37,19 @@ describe('auth API', () => {
 
     fetchMock.mockResolvedValueOnce(json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401))
     expect(await fetchCurrentUser()).toBeNull()
+  })
+
+  it('fetchCurrentSession also gives when the session ends; unknown (older API, malformed) is null (FIT-51)', async () => {
+    fetchMock.mockResolvedValueOnce(json({ user, session: { expiresAt: '2027-01-07T12:00:00.000Z' } }))
+    expect(await fetchCurrentSession()).toEqual({ user: { ...user, avatarUrl: null, coverUrl: null }, sessionExpiresAt: '2027-01-07T12:00:00.000Z' })
+    fetchMock.mockResolvedValueOnce(json({ user }))
+    expect((await fetchCurrentSession())?.sessionExpiresAt).toBeNull()
+    fetchMock.mockResolvedValueOnce(json({ user, session: { expiresAt: 'soon' } }))
+    expect((await fetchCurrentSession())?.sessionExpiresAt).toBeNull()
+    fetchMock.mockResolvedValueOnce(json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401))
+    expect(await fetchCurrentSession()).toBeNull()
+    fetchMock.mockResolvedValueOnce(json({ user, session: { expiresAt: '2027-01-07T12:00:00.000Z' } }))
+    expect((await login({ email: 'alex@example.com', password: 'pw pw pw pw pw' })).sessionExpiresAt).toBe('2027-01-07T12:00:00.000Z')
   })
 
   it('fetchCurrentUser throws for server errors (not treated as logged out)', async () => {

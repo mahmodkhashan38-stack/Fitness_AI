@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { ApiError } from '@/services/api/errors'
 import type { StoredWorkout } from '@/features/workouts/session/session-store'
 import { editSetValues } from '@/features/workouts/session/session-state'
-import { SAVE_DELAY_MS, WorkoutSync, type SyncApi } from '@/features/workouts/session/workout-sync'
+import { SAVE_DELAY_MS, WorkoutSync, type OwnerCheck, type SyncApi } from '@/features/workouts/session/workout-sync'
 import type { SessionResponse, WorkoutSession } from '@/types/workout-session'
 
 const T = Date.parse('2026-11-28T10:00:00.000Z')
@@ -31,7 +31,7 @@ const networkError = () => new ApiError({ kind: 'network', method: 'PUT', path: 
 
 type ApiMocks = { [K in keyof SyncApi]: Mock<SyncApi[K]> }
 
-function setup(initial: StoredWorkout | null = stored(), api: Partial<ApiMocks> = {}, online = true) {
+function setup(initial: StoredWorkout | null = stored(), api: Partial<ApiMocks> = {}, online = true, owner: () => OwnerCheck = () => 'same') {
   let revision = initial?.session.revision ?? 0
   const calls: ApiMocks = {
     autosave: vi.fn<SyncApi['autosave']>(async () => ({ revision: (revision += 1), updatedAt: new Date().toISOString(), serverNow: new Date().toISOString() })),
@@ -40,6 +40,7 @@ function setup(initial: StoredWorkout | null = stored(), api: Partial<ApiMocks> 
     ...api,
   }
   const persisted: (StoredWorkout | null)[] = []
+  const sessionLost: number[] = []
   const sync = new WorkoutSync(initial, {
     api: calls,
     now: () => Date.now(),
@@ -49,8 +50,11 @@ function setup(initial: StoredWorkout | null = stored(), api: Partial<ApiMocks> 
       return true
     },
     remove: () => persisted.push(null),
+    confirmOwner: vi.fn(async () => owner()),
+    onSessionLost: () => sessionLost.push(Date.now()),
   })
-  return { sync, calls, persisted }
+  sync.start()
+  return { sync, calls, persisted, sessionLost }
 }
 
 const changeReps = (sync: WorkoutSync, reps: number, immediate = false) => sync.change((s) => editSetValues(s, 0, 0, { reps }), { immediate })
@@ -278,11 +282,88 @@ describe('before signing out (FIT-40 follow-up)', () => {
     expect(sync.getSnapshot().stored).toMatchObject({ dirty: true })
   })
 
-  it('a workout that ended on another device while this one was closed ends here without a request', () => {
+  it('a workout that ended on another device while this one was closed ends here without a request', async () => {
     const { sync, calls, persisted } = setup(stored())
-    sync.endedElsewhere({ kind: 'discarded-elsewhere' })
+    await sync.endedElsewhere({ kind: 'discarded-elsewhere' })
     expect(sync.getSnapshot()).toMatchObject({ stored: null, ending: { kind: 'discarded-elsewhere' } })
     expect(persisted.at(-1)).toBeNull()
     expect(calls.discard).not.toHaveBeenCalled()
+  })
+})
+
+describe('session expiry and other accounts (FIT-51)', () => {
+  it('an instance that is built but never started (React discarded the render) sends nothing and keeps no timer', async () => {
+    const autosave = vi.fn<SyncApi['autosave']>()
+    new WorkoutSync(stored({ dirty: true }), { api: { autosave, complete: vi.fn(), discard: vi.fn() }, persist: () => true, remove: () => {} })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(autosave).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  const unauthorized = () => httpError(401, { error: { code: 'UNAUTHENTICATED' } })
+  const sessionNotFound = () => httpError(404, { error: { code: 'SESSION_NOT_FOUND' } })
+
+  it('an expired session (401) keeps every change on the device, asks the app once to check, and retries', async () => {
+    const autosave = vi.fn<SyncApi['autosave']>().mockRejectedValue(unauthorized())
+    const { sync, persisted, sessionLost } = setup(stored(), { autosave })
+    changeReps(sync, 8, true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sync.getSnapshot()).toMatchObject({ status: 'offline', stored: { dirty: true } })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(autosave.mock.calls.length).toBeGreaterThan(1)
+    // Asked once per streak, never removed.
+    expect(sessionLost).toHaveLength(1)
+    expect(persisted).not.toContain(null)
+    expect(persisted.at(-1)).toMatchObject({ dirty: true, session: { exercises: [{ sets: [{ reps: 8 }] }] } })
+  })
+
+  it('the same user signs in again: the stored changes and the finish are sent exactly once', async () => {
+    const offline = setup(stored(), { autosave: vi.fn<SyncApi['autosave']>().mockRejectedValue(unauthorized()) })
+    changeReps(offline.sync, 8, true)
+    offline.sync.finish(offline.sync.getSnapshot().stored!.session, new Date(T + 3_600_000).toISOString())
+    await vi.advanceTimersByTimeAsync(0)
+    const copy = offline.persisted.at(-1)!
+    offline.sync.dispose()
+    expect(copy).toMatchObject({ dirty: true, finishing: { finishedAt: new Date(T + 3_600_000).toISOString() } })
+
+    // After signing in again the app starts from the stored copy.
+    const again = setup(copy)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(again.calls.autosave).toHaveBeenCalledTimes(1)
+    expect(again.calls.autosave.mock.calls[0]![1].exercises[0]!.sets[0]!.reps).toBe(8)
+    expect(again.calls.complete).toHaveBeenCalledTimes(1)
+    expect(again.sync.getSnapshot()).toMatchObject({ stored: null, ending: { kind: 'completed' } })
+  })
+
+  it('another account signed in elsewhere (shared cookie): its SESSION_NOT_FOUND never removes this user’s copy', async () => {
+    let owner: OwnerCheck = 'not-same'
+    const autosave = vi.fn<SyncApi['autosave']>().mockRejectedValue(sessionNotFound())
+    const { sync, persisted, sessionLost } = setup(stored(), { autosave }, true, () => owner)
+    changeReps(sync, 5, true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sync.getSnapshot()).toMatchObject({ status: 'offline', stored: { dirty: true }, ending: null })
+    expect(persisted).not.toContain(null)
+    expect(sessionLost).toHaveLength(1)
+    // Can't tell (offline check): still kept.
+    owner = 'unknown'
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sync.getSnapshot().stored).not.toBeNull()
+    // Only once the server confirms the same user is the workout really gone.
+    owner = 'same'
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(sync.getSnapshot()).toMatchObject({ stored: null, ending: { kind: 'discarded-elsewhere' } })
+  })
+
+  it('a queued discard or a workout gone while closed: removed only for the confirmed owner', async () => {
+    const discard = setup(stored(), { discard: vi.fn<SyncApi['discard']>().mockRejectedValue(sessionNotFound()) }, true, () => 'not-same')
+    discard.sync.discard()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(discard.sync.getSnapshot().stored).toMatchObject({ discarding: true })
+    expect(discard.persisted).not.toContain(null)
+
+    const closed = setup(stored({ dirty: true }), {}, true, () => 'not-same')
+    await closed.sync.endedElsewhere({ kind: 'discarded-elsewhere' })
+    expect(closed.sync.getSnapshot().stored).not.toBeNull()
+    expect(closed.persisted).not.toContain(null)
   })
 })
